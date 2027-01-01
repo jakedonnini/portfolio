@@ -11,9 +11,15 @@ export async function getStaticPaths() {
 
 const { title, repo } = Astro.props
 
-const readmeUrl = `https://raw.githubusercontent.com/${repo}/main/README.md`
-const readme = await fetch(readmeUrl).then(r => r.text())
-const html = marked(readme)
+// HEAD resolves to the repo's default branch, whether that's main or master
+const rawBase = `https://raw.githubusercontent.com/${repo}/HEAD/`
+const blobBase = `https://github.com/${repo}/blob/HEAD/`
+const readme = await fetch(`${rawBase}README.md`).then(r => r.text())
+
+// Point the README's relative images and links at GitHub, leaving absolute URLs and #anchors alone
+const html = (await marked(readme))
+  .replace(/(<img\b[^>]*?\ssrc=")(?![a-z][a-z\d+.-]*:|\/|#)(?:\.\/)?/gi, `$1${rawBase}`)
+  .replace(/(<a\b[^>]*?\shref=")(?![a-z][a-z\d+.-]*:|\/|#)(?:\.\/)?/gi, `$1${blobBase}`)
 ---
 
 <section class="mx-auto max-w-3xl px-6 py-12">
