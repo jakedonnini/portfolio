@@ -27,6 +27,8 @@ const H = 0.64, SPINE = 0.09, W = (H * 4) / 3 + SPINE;
 const TURN = 0.96, STEP = 0.185, GRIP = new THREE.Vector3(0, H / 2 - 0.016, -0.014);
 /** The camera swings down by this much to face the screen. */
 const SWING = Math.PI / 4, FOV = 30, DOCK_FOV = 62;
+/** Which way Earth is from the satellite, in radians off the line of sight. */
+const EARTH_YAW = 0.1, EARTH_PITCH = -0.16;
 const { lerp, smoothstep, clamp } = THREE.MathUtils;
 /** Points the gripper down at a card's top edge. */
 const DOWN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
@@ -50,7 +52,6 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
 
   // ----- Earth, stars, Sun -----
   const R = 10, earth = createEarth(renderer, day, night), stars = createStars(2400, 180);
-  earth.group.position.z = -R * ALTITUDE;
   earth.group.scale.setScalar(R);
   const glare = new THREE.Sprite(new THREE.SpriteMaterial({
     map: glowTexture([[0, "#fff"], [0.02, "#fff"], [0.04, "rgba(255,240,216,.6)"], [0.16, "rgba(255,206,160,.16)"], [0.5, "rgba(140,170,255,.035)"], [1, "rgba(0,0,0,0)"]], 512),
@@ -65,10 +66,11 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.006;
   const earthshine = new THREE.HemisphereLight("#8fc0ff", "#10141f", 0.6);
-  earthshine.position.set(0, 0, -1);
+  /** Light bounced off Earth, which rims the metal on the side that faces it. */
+  const bounce = new THREE.DirectionalLight("#5fa4ff", 0);
   const fill = new THREE.DirectionalLight("#bcd4ff", 0.5);
   fill.position.set(-2, -0.6, 4);
-  scene.add(key, earthshine, fill);
+  scene.add(key, earthshine, bounce, fill);
 
   // A small studio to reflect, turned so that its bright panel always sits where the Sun is.
   const studio = new THREE.Scene();
@@ -228,13 +230,26 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   /** Whether the page is scrolling by itself. Null when it has to be laid out again. */
   let live: boolean | null = null;
   let view = { w: 1, h: 1, back: 3.55, lookX: 0, lookY: 0, tall: false }, dock = { distance: 0.3, x: 0, y: 0 }, built = 0, glassAt = { left: 0, top: 0, unit: 1, w: 1, h: 1 };
+  /** Drops a step when frames run late, so that motion stays smooth on slower graphics. */
+  let quality = 1, sharp = 1, late = 0, before = 0;
+  function pace(t: number) {
+    const gap = t - before;
+    before = t;
+    if (gap > 0.2) { late = 0; return; } // Loading, or back from another tab.
+    late = Math.max(0, late + (gap > 0.0195 ? gap : -gap * 0.7));
+    if (late < 1.2 || quality < 0.75) return;
+    late = 0;
+    quality -= 0.14;
+    renderer.setPixelRatio(sharp * quality);
+  }
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight, aspect = w / h;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(1.5e6 / (w * h))));
+    sharp = Math.min(devicePixelRatio, 2, Math.sqrt(1.5e6 / (w * h)));
+    renderer.setPixelRatio(sharp * quality);
     renderer.setSize(w, h, false);
     camera.aspect = aspect;
     const tall = aspect < 0.95;
-    view = { w, h, tall, back: tall ? 3.55 * clamp(0.72 / aspect, 1, 1.62) : 3.55 * Math.max(1, 1.62 / aspect), lookX: tall ? 0.42 : 0, lookY: tall ? 0.16 : 0.1 };
+    view = { w, h, tall, back: tall ? 3.65 * clamp(0.72 / aspect, 1, 1.62) : 3.65 * Math.max(1, 1.62 / aspect), lookX: tall ? 0.42 : 0, lookY: tall ? 0.16 : -0.02 };
     // Size the monitor to the window, and find the camera position that lines its glass up with the page.
     const r = opts.screen(), SH = Math.min(FACE - 0.034, (0.37 * r.height) / r.width), SW = (SH * r.width) / r.height, unit = SH / r.height;
     live = null;
@@ -338,7 +353,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     out.back = lerp(B.back, C.back, t);
   };
 
-  const tool = new THREE.Vector3(), rot = new THREE.Quaternion(), spot = pose(), at = new THREE.Vector3(), look = new THREE.Vector3(), cold = new THREE.Color("#ffb26b"), ok = new THREE.Color("#7dffb0");
+  const below = new THREE.Vector3(0, 0, -1), tool = new THREE.Vector3(), rot = new THREE.Quaternion(), spot = pose(), at = new THREE.Vector3(), look = new THREE.Vector3(), cold = new THREE.Color("#ffb26b"), ok = new THREE.Color("#7dffb0");
   let worst = 0; // worst: the solver's largest recent miss, in metres
 
   function place(dt: number, steps = 6) {
@@ -383,6 +398,14 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     fly += (s.scroll - fly) * k(9);
     if (Math.abs(s.scroll - fly) < 0.0004) fly = s.scroll;
 
+    // ----- camera progress, and where Earth hangs: low and to the right, so that its edge arcs behind the satellite -----
+    const e = smoothstep(fly, 0.02, 0.97), turn = smoothstep(fly, 0, 0.8), zoom = e * e * (3 - 2 * e);
+    const pitch = lerp(EARTH_PITCH, 0.2, zoom);
+    below.set(Math.sin(EARTH_YAW) * Math.cos(pitch), Math.sin(pitch), -Math.cos(EARTH_YAW) * Math.cos(pitch));
+    earth.group.position.copy(below).multiplyScalar(R * ALTITUDE);
+    earthshine.position.copy(below);
+    bounce.position.copy(below).multiplyScalar(4);
+
     sim.at(opts.still ? 0 : t + s.skip);
     earth.sun.copy(sim.sun);
     earth.surface.quaternion.copy(sim.earth);
@@ -391,8 +414,9 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     key.position.copy(sim.sun).multiplyScalar(4);
     scene.environmentRotation.setFromQuaternion(aim.setFromUnitVectors(Z, sim.sun));
     // When the Sun drops behind Earth's side of the sky, work lights take over.
-    const dayside = smoothstep(sim.sun.z, -0.5, 0.5);
+    const dayside = smoothstep(-sim.sun.dot(below), -0.5, 0.5);
     earthshine.intensity = 0.25 + dayside * 0.9;
+    bounce.intensity = 0.15 + dayside * 2.6;
     fill.intensity = lerp(1.7, 0.45, dayside);
     sat.track(sim.sun, k(1.5));
 
@@ -402,13 +426,16 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     }
 
     // ----- camera: over the satellite, then down and round to the screen and in -----
-    const e = smoothstep(fly, 0.02, 0.97), turn = smoothstep(fly, 0, 0.8), zoom = e * e * (3 - 2 * e);
     const a = turn * SWING, radius = Math.exp(lerp(Math.log(view.back), Math.log(dock.distance), zoom));
     look.set(view.lookX * (1 - zoom), view.lookY * (1 - zoom), 0).lerp(at.copy(seat).addScaledVector(side, dock.x).addScaledVector(up, dock.y), zoom);
     camera.position.set(0, -Math.sin(a), Math.cos(a)).multiplyScalar(radius).add(look);
-    camera.position.x += mx * 0.07 * (1 - e);
-    camera.position.y += my * 0.05 * (1 - e);
-    camera.up.set(0, Math.cos(a), Math.sin(a));
+    // We float alongside: a slow sway slides Earth behind the satellite, and the satellite drifts a little in the frame.
+    const calm = opts.still ? 0 : 1 - e, sway = (rate: number, phase: number) => Math.sin(t * rate + phase) * calm;
+    camera.position.x += mx * 0.07 * (1 - e) + sway(0.21, 0) * 0.14;
+    camera.position.y += my * 0.05 * (1 - e) + sway(0.16, 1.2) * 0.08;
+    look.x += sway(0.27, 2.1) * 0.02;
+    look.y += sway(0.33, 0.6) * 0.014;
+    camera.up.set(sway(0.13, 3) * 0.012, Math.cos(a), Math.sin(a));
     camera.near = lerp(0.05, 0.02, zoom);
     camera.lookAt(look);
     camera.fov = lerp(FOV, DOCK_FOV, zoom);
@@ -521,6 +548,6 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   place(0, 400);
   new ResizeObserver(() => { resize(); settle(); }).observe(canvas);
   if (opts.still) settle();
-  else renderer.setAnimationLoop((t) => { if (s.running) draw(t / 1000); });
+  else renderer.setAnimationLoop((t) => { if (s.running) { pace(t / 1000); draw(t / 1000); } });
   return api;
 }

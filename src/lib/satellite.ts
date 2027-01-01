@@ -17,7 +17,7 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /**
  * An eight-sided spacecraft lying along x. Face 0 looks at the camera; face 1, just below it,
- * carries the screen. One solar wing above turns to follow the Sun.
+ * carries the screen. Solar wings above and below turn together to follow the Sun.
  */
 export function createSatellite() {
   const group = new THREE.Group(), wrinkles = foilNormals(), rough = wear(), cells = solarCells();
@@ -195,25 +195,29 @@ export function createSatellite() {
     bake(body);
   }
 
-  // ----- the solar wing -----
-  const top = APOTHEM;
-  const mast = new THREE.Group();
+  // ----- the solar wings, one above and one below -----
+  const top = APOTHEM, WING = 0.42, PANEL = 0.172, mast = new THREE.Group();
   group.add(mast);
-  add(mast, turned([[0.042, 0], [0.042, 0.01], [0.03, 0.013], [0.03, 0.036], [0, 0.036]]), alloy, 0, top);
-  add(mast, bolts(10, 0.036, 0.01, 0.003), steel, 0, top);
-  bake(mast);
-  const WING = 0.3, PANEL = 0.142;
-  add(wing, turned([[0, 0.034], [0.022, 0.034], [0.022, 0.05], [0.012, 0.053], [0.012, 0.07]]), dark, 0, top);
-  for (const s of [-1, 1]) rod(wing, v(0, top + 0.058, 0), v(s * 0.1, top + 0.118, 0), 0.0055, dark);
-  rod(wing, v(-0.115, top + 0.118, 0), v(0.115, top + 0.118, 0), 0.0055, dark);
-  for (let i = 0; i < 4; i++) {
-    const y = top + 0.126 + PANEL / 2 + i * (PANEL + 0.008);
-    add(wing, new THREE.BoxGeometry(WING, PANEL, 0.006), dark, 0, y);
-    add(wing, new THREE.PlaneGeometry(WING - 0.004, PANEL - 0.004), solar, 0, y, 0.0034);
-    for (const x of [-0.1, 0.1]) { add(wing, along(new THREE.CylinderGeometry(0.0042, 0.0042, 0.024, 12), X), steel, x, y - PANEL / 2 - 0.004); add(wing, box(0.02, 0.012, 0.009, 0.001), alloy, x, y - PANEL / 2 + 0.005); }
-    // Stiffeners across the carbon-fibre back.
-    for (const x of [-0.07, 0.07]) add(wing, box(0.008, PANEL, 0.006, 0.001), dark, x, y, -0.006);
+  for (const flip of [0, Math.PI]) {
+    const base = new THREE.Group(), w = new THREE.Group();
+    base.rotation.z = w.rotation.z = flip;
+    mast.add(base);
+    wing.add(w);
+    add(base, turned([[0.042, 0], [0.042, 0.01], [0.03, 0.013], [0.03, 0.036], [0, 0.036]]), alloy, 0, top);
+    add(base, bolts(10, 0.036, 0.01, 0.003), steel, 0, top);
+    add(w, turned([[0, 0.034], [0.022, 0.034], [0.022, 0.046], [0.012, 0.049], [0.012, 0.062]]), dark, 0, top);
+    for (const s of [-1, 1]) rod(w, v(0, top + 0.052, 0), v(s * 0.15, top + 0.098, 0), 0.0055, dark);
+    rod(w, v(-0.17, top + 0.098, 0), v(0.17, top + 0.098, 0), 0.0055, dark);
+    for (let i = 0; i < 3; i++) {
+      const y = top + 0.106 + PANEL / 2 + i * (PANEL + 0.008);
+      add(w, new THREE.BoxGeometry(WING, PANEL, 0.006), dark, 0, y);
+      add(w, new THREE.PlaneGeometry(WING - 0.004, PANEL - 0.004), solar, 0, y, 0.0034);
+      for (const x of [-0.14, 0.14]) { add(w, along(new THREE.CylinderGeometry(0.0042, 0.0042, 0.024, 12), X), steel, x, y - PANEL / 2 - 0.004); add(w, box(0.02, 0.012, 0.009, 0.001), alloy, x, y - PANEL / 2 + 0.005); }
+      // Stiffeners across the carbon-fibre back.
+      for (const x of [-0.1, 0.1]) add(w, box(0.008, PANEL, 0.006, 0.001), dark, x, y, -0.006);
+    }
   }
+  bake(mast);
   bake(wing);
 
   let angle = 0;

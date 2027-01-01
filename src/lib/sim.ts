@@ -2,11 +2,11 @@ import * as THREE from "three";
 
 /**
  * The orbit. Everything on screen is lit from the Sun direction worked out here: a circular
- * orbit at GPS-like height, a turning Earth, and the Sun's true height for today's date.
+ * orbit well above the atmosphere, a turning Earth, and the Sun's true height for today's date.
  * The scene is the satellite's own frame: y is the direction of travel, z points away from Earth.
  */
-export const ALTITUDE = 3.35; // Orbit radius, in Earth radii.
-const SPEED = 130; // Simulated seconds per real second.
+export const ALTITUDE = 2.7; // Orbit radius, in Earth radii.
+const SPEED = 90; // Simulated seconds per real second.
 const PERIOD = 2 * Math.PI * Math.sqrt((ALTITUDE * 6378137) ** 3 / 3.986004418e14);
 const TILT = THREE.MathUtils.degToRad(55);
 

@@ -27,11 +27,18 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .hud a, .hud button { pointer-events: auto; }
 .away .hud { visibility: hidden; }
 .hud::before { content: ""; position: absolute; inset: 0 58% 0 0; background: linear-gradient(90deg, #010207cc 30%, #01020780 65%, transparent); }
-.who { left: var(--gutter); top: 50%; transform: translateY(-50%); width: min(34vw, 460px); display: grid; gap: clamp(12px, 2.2vh, 22px); }
-h1 { font-size: clamp(50px, min(5.9vw, 13vh), 108px); line-height: .9; font-weight: 760; font-stretch: 125%; letter-spacing: -.035em; }
-.pitch { font-size: clamp(19px, 1.65vw, 25px); line-height: 1.3; max-width: 14.5em; }
-.jobs { display: grid; gap: 4px; line-height: 1.35; font-weight: 500; font-size: clamp(16px, 1.2vw, 19px); }
-.who img { width: clamp(96px, 17vh, 168px); height: auto; border-radius: 14px; }
+.who { isolation: isolate; left: var(--gutter); top: 50%; transform: translateY(-50%); width: min(34vw, 460px); display: grid; gap: clamp(8px, 1.6vh, 16px);
+  /* --sx follows the scene's Sun and --mx the pointer, both from -1 to 1. */
+  --sx: .4; --mx: 0; --shine: calc(50% + var(--sx) * 38% + var(--mx) * 9%); }
+/* The portrait fades out into the name below it. */
+.face { --w: min(54vh, 31vw); position: relative; width: var(--w); height: calc(var(--w) * .68); margin: 0 0 calc(var(--w) * -.15) calc(var(--w) * -.17); overflow: hidden; mask: linear-gradient(#000 52%, transparent 97%); }
+.face img { position: absolute; width: 100%; max-width: none; height: auto; top: -8%; filter: saturate(.85) contrast(1.05); }
+h1 { position: relative; font-size: clamp(50px, min(5.9vw, 13vh), 108px); line-height: .9; font-weight: 760; font-stretch: 125%; letter-spacing: -.035em; padding-bottom: .06em; color: transparent; -webkit-background-clip: text; background-clip: text;
+  background-image: linear-gradient(100deg, #9db0c3 calc(var(--shine) - 62%), #c3d1de calc(var(--shine) - 26%), #fff calc(var(--shine) - 6%), #fff3e2 var(--shine), #ffd0a6 calc(var(--shine) + 7%), #a9bacb calc(var(--shine) + 24%), #64788e calc(var(--shine) + 64%)); }
+.pitch { font-size: clamp(19px, 1.65vw, 25px); line-height: 1.3; max-width: 14.5em; text-wrap: balance; color: #d3e0ec; }
+.jobs { display: grid; gap: 4px; line-height: 1.35; font-weight: 500; font-size: clamp(16px, 1.2vw, 19px); max-width: 23vw; color: #c9d9e8; }
+.jobs span { text-wrap: balance; }
+.jobs b { color: #fff; }
 .deck { right: var(--gutter); bottom: 26px; display: flex; gap: 12px; align-items: center; }
 .deck::before { content: ""; position: absolute; inset: -50px -20px -40px -70px; z-index: -1; background: radial-gradient(closest-side, #010207d9 40%, transparent); }
 .holding .deck::before { display: none; }
@@ -49,15 +56,18 @@ h1 { font-size: clamp(50px, min(5.9vw, 13vh), 108px); line-height: .9; font-weig
 .picked p { grid-column: 1; }
 .picked a { grid-area: 1 / 2 / 3; background: var(--hot); color: #200a00; font-weight: 700; text-shadow: none; padding: 11px 20px; border-radius: 24px; }
 .picked a:hover { background: #ffa176; }
-.down { left: 50%; bottom: 26px; translate: -50% 0; display: flex; gap: 10px; align-items: center; font-weight: 700; padding: 13px 18px 13px 24px; border-radius: 30px; background: var(--ink); color: #0a1624; }
-.down svg { animation: nudge 1.8s infinite; }
-.down:hover { background: var(--hot); }
+.down { left: 50%; bottom: 26px; translate: -50% 0; display: flex; gap: 10px; align-items: center; font-weight: 640; padding: 11px 16px 11px 22px; border-radius: 30px; color: var(--ink); border: 1.5px solid #ffffff6b; text-shadow: 0 0 8px #010207, 0 0 3px #010207; transition: background .2s, color .2s, border-color .2s; }
+.down:focus-visible { background: var(--ink); color: #0a1624; text-shadow: none; }
+@media (hover: hover) { .down:hover { background: var(--ink); border-color: var(--ink); color: #0a1624; text-shadow: none; }
+.down:hover svg { animation: nudge 1.2s infinite; } }
 @keyframes nudge { 50% { transform: translateY(4px); } }
 
 /* ---------- the page on the monitor ---------- */
 .page { position: relative; z-index: 1; margin: -100svh var(--side) 0; }
 main { position: relative; padding: calc(var(--top) + 22px) clamp(20px, 3vw, 54px) calc(var(--bottom) + 60px); background: #0a1624; }
 .pinned { position: fixed; top: 0; left: var(--side); right: var(--side); transform-origin: 0 0; will-change: transform; }
+/* Kept out of sight, but still reachable by keyboard, while the scene fades in over it. */
+body:not(.away) .pinned { opacity: 0; }
 section { padding-bottom: clamp(60px, 11vh, 120px); }
 /* Everything on a screen is set in Roboto. */
 main { font-family: Roboto, system-ui, sans-serif; }
@@ -91,11 +101,11 @@ main a:hover h3, .mail:hover, #contact p a:hover { color: var(--hot); }
   :root { --side: 18px; --top: 62px; --bottom: 40px; }
   .hud::before { inset: 0 0 60%; background: linear-gradient(#010207f0 62%, transparent); }
   .top { padding-inline: 20px; justify-content: space-between; }
-  .who { left: 20px; right: 20px; top: 62px; width: auto; transform: none; gap: 8px; }
-  .who img { position: absolute; right: 0; top: 4px; width: 84px; }
-  h1 { font-size: clamp(42px, 12.5vw, 84px); padding-right: 92px; }
-  .pitch { font-size: 18px; }
-  .jobs { display: flex; flex-wrap: wrap; gap: 0 16px; font-size: 15.5px; }
+  .who { left: 20px; right: 20px; top: 62px; width: auto; transform: none; gap: 6px; }
+  .face { --w: clamp(190px, 50vw, 330px); position: absolute; right: -26px; top: -12px; margin: 0; z-index: -1; }
+  h1 { font-size: clamp(42px, 12.5vw, 84px); }
+  .pitch { font-size: 18px; max-width: 12em; }
+  .jobs { font-size: 15.5px; max-width: none; gap: 1px; }
   .picked { left: 20px; right: 20px; top: auto; bottom: 150px; }
   .picked h2 { font-size: 23px; grid-column: 1 / -1; }
   .picked a { grid-area: 2 / 2; }
