@@ -514,6 +514,8 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
       settle();
     },
     redraw: settle,
+    /** Direction of the Sun, kept up to date. */
+    sun: sim.sun,
   };
   resize();
   place(0, 400);

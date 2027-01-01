@@ -1,0 +1,111 @@
+/* Four versions of the landing view's intro, chosen with data-look on <html>. Temporary: keep one, then fold it into satellite.css.
+   --sx and --sy follow the scene's Sun (-1 to 1); --mx and --my follow the pointer. */
+.who { --sx: .4; --sy: .5; --mx: 0; --my: 0; --shine: calc(50% + var(--sx) * 38% + var(--mx) * 9%); }
+.face, .bolt { display: none; }
+.jobs span { text-wrap: balance; }
+[data-look]:where(:not([data-look="0"])) .who .plain { display: none; }
+[data-look]:where(:not([data-look="0"])) .face { display: block; position: relative; overflow: hidden; }
+.face img { position: absolute; max-width: none; border-radius: 0; height: auto; }
+/* The edge of Earth, behind the photo. */
+.sky { background: radial-gradient(140% 90% at 30% 128%, #3f8fe0 0 52%, #a9dbff 56%, #2d6fbd 60%, #0b2347 72%, #040a16 100%); }
+
+:is([data-look="2"], [data-look="3"]) .bolt { display: block; position: absolute; z-index: 3; width: 13px; height: 13px; border-radius: 50%;
+  background: radial-gradient(circle, #10161d 0 2.6px, transparent 3.2px), conic-gradient(from calc(var(--sx) * 90deg + var(--a)), #e9eef3, #7d8894, #cfd7de, #59636e, #e9eef3); box-shadow: 0 0 0 1px #0009, 0 1px 3px #000a; }
+.bolt:nth-of-type(1) { left: 6px; top: 6px; --a: 20deg; } .bolt:nth-of-type(2) { right: 6px; top: 6px; --a: 75deg; }
+.bolt:nth-of-type(3) { left: 6px; bottom: 6px; --a: 140deg; } .bolt:nth-of-type(4) { right: 6px; bottom: 6px; --a: 200deg; }
+
+/* ---------- 1. Sunlit: metal lettering, and the portrait rising from the bottom of the window ---------- */
+[data-look="1"] .who { top: 0; bottom: 0; transform: none; align-content: start; padding-top: clamp(56px, 12vh, 130px); gap: clamp(8px, 1.6vh, 16px); }
+[data-look="1"] h1, [data-look="4"] h1 { color: transparent; background: linear-gradient(100deg, #9db0c3 calc(var(--shine) - 62%), #c3d1de calc(var(--shine) - 26%), #fff calc(var(--shine) - 6%), #fff3e2 var(--shine), #ffd0a6 calc(var(--shine) + 7%), #a9bacb calc(var(--shine) + 24%), #64788e calc(var(--shine) + 64%)); -webkit-background-clip: text; background-clip: text; }
+[data-look="1"] h1 { padding-bottom: .06em; }
+[data-look="1"] .pitch, [data-look="1"] .jobs { color: #c9d9e8; }
+[data-look="1"] .jobs b { color: #fff; }
+[data-look="1"] .jobs { max-width: 23vw; }
+[data-look="1"] .face { background: none; position: absolute; left: -3vw; bottom: 0; width: min(31vw, 48vh); height: 45vh; mask: linear-gradient(#000 62%, transparent 99%); }
+[data-look="1"] .face img { width: 100%; left: 0; bottom: 0; filter: saturate(.78) contrast(1.06) brightness(.94) drop-shadow(1px -1px 1px #6db4ff8c); }
+
+/* ---------- 2. Screen: the same bolted glass as the satellite's own displays ---------- */
+[data-look="2"] .who { left: max(16px, 2.2vw); width: min(27.5vw, 430px); gap: 0; font-family: Roboto, system-ui, sans-serif; padding: 24px; border-radius: 10px;
+  background: linear-gradient(calc(100deg + var(--sx) * 30deg), #39434e, #8b97a3 var(--shine), #2b343d); box-shadow: inset 0 0 0 1px #ffffff40, 0 18px 50px #000b; }
+[data-look="2"] .who::before { content: ""; position: absolute; inset: 24px; border-radius: 7px; background: radial-gradient(120% 90% at 50% 40%, #12304f, #081627 75%); box-shadow: 0 0 0 2px #05090e, inset 0 0 40px #000a; }
+[data-look="2"] .who::after { content: ""; position: absolute; z-index: 2; inset: 24px; border-radius: 7px; pointer-events: none;
+  background: linear-gradient(115deg, transparent calc(var(--shine) - 22%), #ffffff1f var(--shine), transparent calc(var(--shine) + 9%)), repeating-linear-gradient(#0000 0 2px, #0000002e 2px 3px); }
+[data-look="2"] .who > :not(.bolt) { position: relative; z-index: 1; margin-inline: 20px; }
+[data-look="2"] .who .face { order: -1; margin: 0; height: clamp(150px, 29vh, 290px); border-radius: 7px 7px 0 0; }
+[data-look="2"] .sky { background: radial-gradient(130% 90% at 50% 125%, #2f6fb0, #0c2440 70%); }
+[data-look="2"] .face img { width: 112%; left: -14%; top: -11%; mask: linear-gradient(#000 45%, transparent 72%); filter: grayscale(1) contrast(1.15) brightness(1.1); mix-blend-mode: luminosity; opacity: .96; transition: filter .3s; }
+[data-look="2"] .face:hover img { filter: none; mix-blend-mode: normal; }
+[data-look="2"] .face::after { content: ""; position: absolute; inset: 55% 0 0; background: linear-gradient(transparent, #0b1f36); }
+[data-look="2"] h1 { font-stretch: 100%; letter-spacing: -.025em; font-weight: 800; font-size: clamp(36px, min(4.4vw, 9vh), 72px); line-height: .94; margin-top: -18px; text-shadow: 0 0 18px #7fc0ff73; }
+[data-look="2"] .pitch { margin-block: 14px 12px; font-size: clamp(17px, 1.35vw, 21px); color: #d3e6f7; }
+[data-look="2"] .jobs { padding-bottom: 20px; font-size: clamp(14.5px, 1.05vw, 17px); color: #a9c3da; }
+[data-look="2"] .jobs b { color: #fff; }
+[data-look="2"] .jobs span:first-child b { color: #ff9a68; }
+
+/* ---------- 3. Plate: an engraved aluminium plate, like the ones riveted to real hardware ---------- */
+[data-look="3"] .who { left: max(16px, 2.2vw); width: min(27.5vw, 430px); padding: 28px 26px 26px; border-radius: 9px; gap: clamp(10px, 1.8vh, 18px); color: #17202a;
+  background: linear-gradient(105deg, transparent calc(var(--shine) - 34%), #fffffff0 var(--shine), transparent calc(var(--shine) + 30%)), repeating-linear-gradient(0deg, #ffffff12 0 1px, #0000000d 1px 3px), linear-gradient(160deg, #b9c2ca, #929da8);
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px #ffffff59, inset 0 -2px 3px #0006, 0 18px 50px #000c; }
+[data-look="3"] h1 { font-size: clamp(38px, min(4.35vw, 10vh), 72px); text-shadow: 0 1px 0 #ffffffb3; color: #141c25; }
+[data-look="3"] :is(.pitch, .jobs) { text-shadow: 0 1px 0 #ffffff80; }
+[data-look="3"] .pitch { font-size: clamp(17px, 1.4vw, 21px); font-weight: 540; }
+[data-look="3"] .jobs { font-size: clamp(14.5px, 1.05vw, 17px); border-top: 2px solid #17202a; padding-top: 12px; font-weight: 520; }
+[data-look="3"] .jobs b { font-weight: 760; }
+[data-look="3"] .who .face { order: -1; height: clamp(130px, 27vh, 260px); border-radius: 5px; box-shadow: inset 0 2px 8px #000c, 0 1px 0 #fff; }
+[data-look="3"] .face img { width: 86%; left: 2%; top: -5%; filter: saturate(.85) contrast(1.04); }
+[data-look="3"] .face::after { content: ""; position: absolute; inset: 0; border-radius: 5px; box-shadow: inset 0 3px 10px #000b; }
+
+/* ---------- 4. Crew card: made like the project cards, tilting with the pointer ---------- */
+[data-look="4"] .who { left: max(20px, 3vw); width: min(25vw, 380px, 50vh); gap: 0; border-radius: 16px; overflow: hidden; background: #081526;
+  transform: translateY(-50%) perspective(1100px) rotateY(calc(13deg + var(--mx) * 7deg)) rotateX(calc(var(--my) * -5deg)); box-shadow: inset 0 0 0 1.5px #ffffff38, -1px 0 0 1px #8fa3b6, -4px 3px 0 #2c3948, 0 26px 60px #000c; }
+[data-look="4"] .who::after { content: ""; position: absolute; z-index: 3; inset: 0; border-radius: 16px; pointer-events: none; box-shadow: inset 0 0 0 1.5px #ffffff38; background: linear-gradient(112deg, transparent calc(var(--shine) - 20%), #ffffff38 var(--shine), #ffffff0f calc(var(--shine) + 5%), transparent calc(var(--shine) + 14%)); }
+[data-look="4"] .who > :not(.bolt) { margin-inline: 22px; }
+[data-look="4"] .who .face { order: -1; margin: 0; height: clamp(210px, 43vh, 430px); }
+[data-look="4"] .face img { width: 112%; left: -18%; top: 1%; filter: saturate(.9) contrast(1.04); }
+[data-look="4"] .face::after { content: ""; position: absolute; inset: 48% 0 0; background: linear-gradient(transparent, #081526e0 72%, #081526); }
+[data-look="4"] h1 { position: relative; font-size: clamp(36px, min(4.1vw, 8.4vh), 66px); margin-top: -1.35em; padding-bottom: .08em; }
+[data-look="4"] .pitch { font-size: clamp(16.5px, 1.3vw, 20px); margin-block: 10px 10px; }
+[data-look="4"] .jobs { padding-bottom: 22px; font-size: clamp(14.5px, 1.02vw, 16.5px); color: #a9c0d5; }
+[data-look="4"] .jobs b { color: #fff; }
+
+/* The buttons and menu take on the same finish. */
+:is([data-look="1"], [data-look="3"]) .down { background: linear-gradient(170deg, #f4f7fa, #b4c0cb 60%, #d5dde4); box-shadow: inset 0 1px 0 #fff, 0 6px 20px #0009; }
+:is([data-look="2"], [data-look="4"]) .down { background: #0b1f36e6; color: var(--ink); box-shadow: inset 0 0 0 1.5px #ffffff73, 0 6px 20px #0009; }
+[data-look="3"] .down { border-radius: 9px; }
+[data-look] .down:hover { background: var(--hot); color: #200a00; }
+[data-look="2"] :is(.hud, .top) { font-family: Roboto, system-ui, sans-serif; }
+[data-look="2"] .down, [data-look="2"] .deck button { border-radius: 8px; }
+:is([data-look="2"], [data-look="3"], [data-look="4"]) .hud::before { opacity: .55; }
+
+/* ---------- the switch between them ---------- */
+.looks { position: fixed; z-index: 20; left: max(16px, 2.2vw); top: 8px; display: flex; gap: 2px; padding: 3px; border-radius: 20px; background: #050c18e6; box-shadow: 0 0 0 1px #ffffff40; }
+.away .looks { visibility: hidden; }
+.looks button { font: 600 14px/1 Roboto, sans-serif; color: #c4d4e3; background: none; border: 0; padding: 8px 12px; border-radius: 16px; cursor: pointer; }
+.looks button:hover { color: #fff; }
+.looks [aria-pressed="true"] { background: var(--hot); color: #200a00; }
+
+@media (max-width: 900px), (max-aspect-ratio: 95/100) {
+  .looks { top: auto; bottom: 150px; left: 50%; translate: -50% 0; }
+  .looks button { padding: 11px 9px; font-size: 13px; white-space: nowrap; }
+  .holding .looks { display: none; }
+  [data-look]:where(:not([data-look="0"])) .who { left: 14px; right: 14px; top: 58px; bottom: auto; width: auto; max-width: 560px; }
+  [data-look]:where(:not([data-look="0"])) .who h1 { padding-right: 0; margin: 0; font-size: clamp(32px, 10vw, 62px); line-height: .92; }
+  [data-look]:where(:not([data-look="0"])) .who .pitch { font-size: 16.5px; margin: 8px 0; }
+  [data-look]:where(:not([data-look="0"])) .who .jobs { display: grid; gap: 1px; font-size: 14.5px; padding: 0; border: 0; }
+  [data-look="1"] .who { padding-top: 8px; }
+  [data-look="1"] .jobs { max-width: none; }
+  [data-look="1"] .who h1, [data-look="1"] .who .pitch { padding-right: 118px; }
+  [data-look="1"] .face { left: auto; right: -14px; top: -4px; bottom: auto; width: 150px; height: 150px; }
+  /* The cards become wide, with the photo on the right. */
+  :is([data-look="2"], [data-look="3"], [data-look="4"]) .who { display: grid; grid-template-columns: minmax(0, 1fr) 33%; column-gap: 12px; align-content: start; }
+  :is([data-look="2"], [data-look="3"], [data-look="4"]) .who > :not(.face, .bolt) { grid-column: 1; margin-inline: 0; }
+  :is([data-look="2"], [data-look="3"], [data-look="4"]) .who .face { grid-area: 1 / 2 / 4; order: 0; height: auto; }
+  :is([data-look="2"], [data-look="3"], [data-look="4"]) .face img { width: auto; height: 118%; left: 50%; top: -3%; translate: -58% 0; mask: none; }
+  [data-look="2"] .who { padding: 22px; } [data-look="2"] .who::before, [data-look="2"] .who::after { inset: 20px; }
+  [data-look="2"] .who > :not(.face, .bolt) { padding-left: 12px; } [data-look="2"] .who h1 { padding-top: 12px; } [data-look="2"] .who .jobs { padding: 0 0 12px 12px; }
+  [data-look="2"] .who .face { margin: -2px -2px -2px 0; border-radius: 0 7px 7px 0; }
+  [data-look="2"] .face::after, [data-look="4"] .face::after { inset: 0 60% 0 0; background: linear-gradient(270deg, transparent, #0b1f36); }
+  [data-look="3"] .who { padding: 24px; row-gap: 0; }
+  [data-look="4"] .who { transform: perspective(1100px) rotateY(4deg); }
+  [data-look="4"] .who > :not(.face, .bolt) { padding-left: 16px; } [data-look="4"] .who h1 { padding-top: 16px; } [data-look="4"] .who .jobs { padding: 0 0 16px 16px; }
+}
