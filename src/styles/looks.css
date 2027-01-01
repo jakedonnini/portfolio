@@ -94,7 +94,8 @@
   [data-look]:where(:not([data-look="0"])) .who .jobs { display: grid; gap: 1px; font-size: 14.5px; padding: 0; border: 0; }
   [data-look="1"] .who { padding-top: 8px; }
   [data-look="1"] .jobs { max-width: none; }
-  [data-look="1"] .who h1, [data-look="1"] .who .pitch { padding-right: 118px; }
+  [data-look="1"] .who { gap: 4px; }
+  [data-look="1"] .who .pitch { max-width: calc(100% - 118px); margin: 2px 0; }
   [data-look="1"] .face { left: auto; right: -14px; top: -4px; bottom: auto; width: 150px; height: 150px; }
   /* The cards become wide, with the photo on the right. */
   :is([data-look="2"], [data-look="3"], [data-look="4"]) .who { display: grid; grid-template-columns: minmax(0, 1fr) 33%; column-gap: 12px; align-content: start; }
