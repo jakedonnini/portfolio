@@ -17,6 +17,8 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .top { position: fixed; z-index: 10; inset: 0 0 auto; display: flex; justify-content: flex-end; gap: clamp(18px, 2.4vw, 34px); padding: 5px max(var(--side), var(--gutter)); font-weight: 560; font-size: 16px; }
 .top a { padding: 6px 0; text-shadow: 0 1px 8px #000; }
 .top a:hover { color: var(--hot); }
+.docked .top { padding-block: 2px; gap: 6px; }
+.docked .top a { padding: 5px 13px; border-radius: 18px; background: #010207e0; }
 
 /* ---------- landing ---------- */
 .flight { height: calc(100svh + 190vh); }

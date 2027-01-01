@@ -1,121 +1,173 @@
 import * as THREE from "three";
-import { bake } from "./bake";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { bake } from "./bake";
+import { along, bolts, turned } from "./parts";
+import { foilNormals, mirrorTiles, solarCells, wear } from "./surfaces";
 
-function canvas(w: number, h: number, paint: (g: CanvasRenderingContext2D) => void, color = true) {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  paint(c.getContext("2d")!);
-  const t = new THREE.CanvasTexture(c);
-  if (color) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
+/** Distance from the octagon's centre to a face, and the height of a face. */
+export const APOTHEM = 0.24, FACE = 2 * APOTHEM * Math.tan(Math.PI / 8);
+const RIM = APOTHEM / Math.cos(Math.PI / 8);
 
-/** Crumpled foil: overlapping flat facets, used as a bump map. */
-const foil = () => canvas(512, 512, (g) => {
-  g.fillStyle = "#808080";
-  g.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 520; i++) {
-    const x = Math.random() * 512, y = Math.random() * 512, r = 18 + Math.random() * 60, a = Math.random() * 6.3;
-    const s = g.createLinearGradient(x - Math.cos(a) * r, y - Math.sin(a) * r, x + Math.cos(a) * r, y + Math.sin(a) * r);
-    const v = 90 + Math.random() * 90;
-    s.addColorStop(0, `rgba(${v},${v},${v},.75)`);
-    s.addColorStop(1, `rgba(${v + 60},${v + 60},${v + 60},.1)`);
-    g.fillStyle = s;
-    g.beginPath();
-    for (let k = 0; k < 3; k++) g.lineTo(x + Math.cos(a + k * 2.1) * r, y + Math.sin(a + k * 2.1 + Math.random()) * r);
-    g.fill();
-  }
-}, false);
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-const cells = () => canvas(512, 512, (g) => {
-  g.fillStyle = "#c9ced6";
-  g.fillRect(0, 0, 512, 512);
-  const n = 6, s = 512 / n;
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    const v = Math.random() * 10;
-    g.fillStyle = `rgb(${12 + v},${26 + v},${74 + v * 2})`;
-    const x = i * s + 2.5, y = j * s + 2.5, w = s - 5, c = 11;
-    g.beginPath();
-    g.moveTo(x + c, y); g.lineTo(x + w - c, y); g.lineTo(x + w, y + c); g.lineTo(x + w, y + w - c);
-    g.lineTo(x + w - c, y + w); g.lineTo(x + c, y + w); g.lineTo(x, y + w - c); g.lineTo(x, y + c);
-    g.fill();
-    g.fillStyle = "#aab4c555";
-    for (let k = 1; k < 4; k++) g.fillRect(x, y + (w * k) / 4, w, 1.4);
-  }
-});
+/**
+ * An eight-sided spacecraft lying along x. Face 0 looks at the camera; face 1, just below it,
+ * carries the screen. One solar wing above turns to follow the Sun.
+ */
+export function createSatellite() {
+  const group = new THREE.Group(), wrinkles = foilNormals(), rough = wear(), cells = solarCells();
+  const foil = (color: string, roughness: number, scale: number) => new THREE.MeshStandardMaterial({ color, metalness: 1, roughness, normalMap: wrinkles, normalScale: new THREE.Vector2(scale, scale) });
+  const gold = foil("#c98a35", 0.3, 0.75), silver = foil("#c3c7cc", 0.34, 0.6), blackFoil = foil("#26272b", 0.42, 0.6);
+  const alloy = new THREE.MeshStandardMaterial({ color: "#a4a9af", roughness: 0.5, roughnessMap: rough, metalness: 1 });
+  const dark = new THREE.MeshStandardMaterial({ color: "#1c1e22", roughness: 0.62, roughnessMap: rough, metalness: 0.7, side: THREE.DoubleSide });
+  const paint = new THREE.MeshStandardMaterial({ color: "#cfd0cc", roughness: 0.75, roughnessMap: rough, side: THREE.DoubleSide });
+  const steel = new THREE.MeshStandardMaterial({ color: "#d3d6da", roughness: 0.26, metalness: 1 });
+  const cable = new THREE.MeshStandardMaterial({ color: "#101114", roughness: 0.8 });
+  const mirror = new THREE.MeshStandardMaterial({ map: mirrorTiles(), roughness: 0.42, metalness: 0.55 });
+  const lens = new THREE.MeshPhysicalMaterial({ color: "#05060a", roughness: 0.05, clearcoat: 1 });
+  const solar = new THREE.MeshPhysicalMaterial({ map: cells, roughness: 0.38, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 });
+  const rail = new THREE.MeshStandardMaterial({ color: "#b98d1f", roughness: 0.6, roughnessMap: rough });
 
-/** A communications satellite. Its two wings turn to follow the Sun, as real ones do. */
-export function createSatellite(armBase: THREE.Vector3) {
-  const group = new THREE.Group();
-  const bump = foil();
-  const gold = new THREE.MeshStandardMaterial({ color: "#e0a03a", metalness: 1, roughness: 0.34, bumpMap: bump, bumpScale: 3.2 });
-  const silver = new THREE.MeshStandardMaterial({ color: "#cfd3d9", metalness: 0.9, roughness: 0.38, bumpMap: bump, bumpScale: 1.6 });
-  const white = new THREE.MeshStandardMaterial({ color: "#e9eaec", roughness: 0.5, side: THREE.DoubleSide });
-  const dark = new THREE.MeshStandardMaterial({ color: "#1b1e24", roughness: 0.5, metalness: 0.5 });
-  const steel = new THREE.MeshStandardMaterial({ color: "#aeb4bd", roughness: 0.3, metalness: 1 });
-  const solar = new THREE.MeshPhysicalMaterial({ map: cells(), roughness: 0.35, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.12 });
-
-  const add = (g: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0, parent: THREE.Object3D = group) => {
+  const add = (parent: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0) => {
     const o = new THREE.Mesh(g, m);
     o.position.set(x, y, z);
     o.castShadow = o.receiveShadow = true;
     parent.add(o);
     return o;
   };
-  const rod = (a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material, parent: THREE.Object3D = group) => {
-    const o = add(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 14), m, 0, 0, 0, parent);
-    o.position.copy(a).lerp(b, 0.5);
-    o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-  };
-  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const rod = (parent: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material) => add(parent, along(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 14), b.clone().sub(a)), m, ...a.clone().lerp(b, 0.5).toArray());
+  const box = (w: number, h: number, d: number, r = 0.002) => new RoundedBoxGeometry(w, h, d, 2, r);
 
-  // ----- body -----
-  add(new RoundedBoxGeometry(0.34, 0.25, 0.3, 3, 0.008), gold);
-  add(new RoundedBoxGeometry(0.27, 0.18, 0.012, 2, 0.004), white, 0, 0, 0.154);
-  for (const x of [-0.177, 0.177]) add(new RoundedBoxGeometry(0.012, 0.19, 0.23, 2, 0.004), silver, x);
-  for (const x of [-0.17, 0.17]) for (const y of [-0.125, 0.125]) rod(v(x, y, -0.155), v(x, y, 0.155), 0.007, steel);
-  // Dish, star trackers and a small antenna, all on the face we look down on.
-  const dish = add(new THREE.LatheGeometry(Array.from({ length: 14 }, (_, i) => new THREE.Vector2((i / 13) * 0.075, (i / 13) ** 2 * 0.026)), 48).rotateX(Math.PI / 2), white, -0.055, 0.018, 0.178);
-  dish.rotation.set(-0.3, -0.25, 0);
-  const feed = add(new THREE.ConeGeometry(0.008, 0.02, 16).rotateX(-Math.PI / 2), dark, 0, 0, 0.058, dish);
-  for (const a of [0, 2.1, 4.2]) rod(v(Math.cos(a) * 0.06, Math.sin(a) * 0.06, 0.018), v(0, 0, 0.055), 0.0016, steel, dish);
-  feed.castShadow = false;
-  for (const y of [0.045, -0.02]) add(new THREE.CylinderGeometry(0.02, 0.015, 0.05, 24, 1, true).rotateX(Math.PI / 2), dark, 0.085, y, 0.182);
-  add(new RoundedBoxGeometry(0.07, 0.035, 0.03, 2, 0.004), dark, 0.07, -0.066, 0.17);
-  rod(v(-0.12, -0.07, 0.15), v(-0.12, -0.07, 0.24), 0.0025, steel);
-
-  // ----- bracket that carries the arm -----
-  const f = armBase;
-  for (const z of [-0.05, 0.05]) {
-    rod(v(0.16, -0.02, f.z + z), v(f.x, f.y - 0.012, f.z + z), 0.009, steel);
-    rod(v(0.16, f.y + 0.035, f.z + z), v(f.x + 0.03, f.y - 0.02, f.z + z), 0.009, steel);
-  }
-  add(new RoundedBoxGeometry(0.2, 0.024, 0.19, 3, 0.008), gold, f.x - 0.02, f.y - 0.014, f.z);
-
-  // ----- wings -----
-  const wings = [1, -1].map((s) => {
-    const w = new THREE.Group();
-    group.add(w);
-    rod(v(0, s * 0.12, 0), v(0, s * 0.165, 0), 0.018, steel, w);
-    rod(v(0, s * 0.155, 0), v(-0.075, s * 0.235, 0), 0.006, steel, w);
-    rod(v(0, s * 0.155, 0), v(0.075, s * 0.235, 0), 0.006, steel, w);
-    for (let i = 0; i < 3; i++) {
-      const y = s * (0.31 + i * 0.152);
-      add(new THREE.BoxGeometry(0.236, 0.146, 0.009), [steel, steel, steel, steel, solar, white], 0, y, 0, w);
-      if (i) for (const x of [-0.08, 0.08]) add(new THREE.BoxGeometry(0.018, 0.014, 0.014), steel, x, y - s * 0.076, 0, w);
+  /** A thermal blanket: foil pulled in at its taped edges and slack in the middle. */
+  const blanket = (w: number, h: number, seed: number) => {
+    const g = new THREE.PlaneGeometry(w, h, Math.ceil(w * 130), Math.ceil(h * 130)), p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), a = 1 - Math.abs((2 * x) / w) ** 6, b = 1 - Math.abs((2 * y) / h) ** 6;
+      const slack = 0.0045 + 0.0022 * Math.sin(x * 47 + seed * 2) * Math.sin(y * 61 + seed) + 0.0014 * Math.sin(x * 103 - y * 88 + seed * 5);
+      p.setZ(i, a * b * slack);
+      uv.setXY(i, (x + seed * 0.37) / 0.22, (y + seed * 0.21) / 0.22);
     }
-    return w;
-  });
-  wings.forEach((w) => bake(w));
-  bake(group, wings);
+    g.computeVertexNormals();
+    return g;
+  };
+  const taped = (face: THREE.Object3D, m: THREE.Material, x: number, w: number, h: number, seed: number) => {
+    add(face, blanket(w, h, seed), m, x, 0, 0.002);
+    // Kapton dots that pin the blanket down.
+    const nx = Math.max(2, Math.round(w / 0.07));
+    for (let i = 0; i < nx; i++) for (const s of [-1, 1]) add(face, new THREE.CylinderGeometry(0.0034, 0.0034, 0.002, 14).rotateX(Math.PI / 2), alloy, x - w / 2 + (w * (i + 0.5)) / nx, s * (h / 2 - 0.009), 0.0045);
+  };
+
+  const body = new THREE.Group(), wing = new THREE.Group();
+  group.add(body, wing);
+
+  /** Build the body `length` long, with the arm's flange at `mount`. */
+  function build(length: number, mount: THREE.Vector3) {
+    body.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    body.clear();
+    const L = length / 2, h = FACE - 0.014;
+    add(body, new THREE.CylinderGeometry(RIM - 0.004, RIM - 0.004, length - 0.006, 8, 1).rotateY(Math.PI / 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 2), dark);
+    const faces = Array.from({ length: 8 }, (_, i) => {
+      const f = new THREE.Group(), a = (i * Math.PI) / 4;
+      f.rotation.x = a;
+      f.position.set(0, -Math.sin(a) * APOTHEM, Math.cos(a) * APOTHEM);
+      body.add(f);
+      return f;
+    });
+    // Corner longerons, with a row of fasteners down each side.
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 + Math.PI / 8, o = new THREE.Group();
+      o.rotation.x = a;
+      o.position.set(0, -Math.sin(a) * RIM, Math.cos(a) * RIM);
+      body.add(o);
+      for (const s of [-1, 1]) add(o, box(length, 0.012, 0.004, 0.001), alloy, 0, s * 0.0058, -0.0035).rotation.x = -s * (Math.PI / 8);
+      const n = Math.round(length / 0.034);
+      for (let k = 0; k < n; k++) for (const s of [-1, 1]) add(o, new THREE.CylinderGeometry(0.0018, 0.0018, 0.002, 6).rotateX(Math.PI / 2 - s * (Math.PI / 8)), steel, -L + (length * (k + 0.5)) / n, s * 0.0072, -0.0012);
+    }
+
+    // ----- faces -----
+    const [front, , under, , , , , upper] = faces;
+    // Front: an equipment panel between two blankets.
+    const mid = 0.135, edge = (length - mid) / 2;
+    for (const s of [-1, 1]) taped(front, gold, s * (mid / 2 + edge / 2), edge - 0.008, h, 2 + s);
+    add(front, box(mid, h, 0.008), alloy, 0, 0, 0.001);
+    for (const x of [-1, 1]) for (let k = 0; k < 5; k++) add(front, along(bolts(1, 0, 0, 0.0024), Z), steel, x * (mid / 2 - 0.006), -h / 2 + 0.012 + (k * (h - 0.024)) / 4, 0.005);
+    add(front, new THREE.PlaneGeometry(0.1, 0.062), mirror, 0, 0.046, 0.0056);
+    for (const x of [-0.029, 0.029]) { // Star trackers, tipped apart so they see different stars.
+      const t = new THREE.Group();
+      t.position.set(x, -0.032, 0.005);
+      t.rotation.set(0.12, x * 9, 0);
+      front.add(t);
+      add(t, box(0.042, 0.042, 0.022), alloy, 0, 0, 0.01);
+      add(t, along(turned([[0.0125, 0], [0.0165, 0.046], [0.0178, 0.046], [0.0178, 0.05], [0.0158, 0.05], [0.0112, 0.004]], 36), Z), dark, 0, 0, 0.02);
+      add(t, new THREE.CircleGeometry(0.0118, 32), lens, 0, 0, 0.027);
+    }
+    add(front, box(0.034, 0.018, 0.016), dark, 0, -0.075, 0.01);
+    // A cable run from the panel to the edge.
+    for (const k of [0, 1, 2]) add(front, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([v(0.018, -0.077 + k * 0.004, 0.012), v(0.05, -0.08 + k * 0.004, 0.014), v(0.08, -0.07 + k * 0.004, 0.012), v(L - 0.02, -0.062 + k * 0.004, 0.011), v(L + 0.004, -0.05 + k * 0.004, -0.006)]), 40, 0.0019, 8), cable);
+    // A handrail, for whoever has to service it.
+    const hx = -mid / 2 - edge / 2;
+    rod(front, v(hx, -0.06, 0.03), v(hx, 0.06, 0.03), 0.004, rail);
+    for (const y of [-0.055, 0.055]) { rod(front, v(hx, y, 0), v(hx, y, 0.03), 0.0045, alloy); add(front, box(0.016, 0.02, 0.004, 0.001), alloy, hx, y, 0.008); }
+
+    taped(upper, gold, 0, length - 0.014, h, 5);
+    add(upper, box(0.062, 0.062, 0.006), paint, -0.02, 0, 0.01);
+    add(upper, new THREE.CylinderGeometry(0.017, 0.017, 0.004, 32).rotateX(Math.PI / 2), alloy, -0.02, 0, 0.014);
+    taped(under, silver, 0, length - 0.014, h, 8);
+    for (const [i, m] of [[3, gold], [4, blackFoil], [5, gold], [6, gold]] as [number, THREE.Material][]) taped(faces[i], m, 0, length - 0.014, h, i + 11);
+
+    // ----- ends -----
+    const plate = () => new THREE.CylinderGeometry(RIM - 0.006, RIM - 0.006, 0.008, 8).rotateY(Math.PI / 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 2);
+    for (const s of [-1, 1]) add(body, plate(), alloy, s * (L - 0.001));
+    // Left: the ring that held it to the rocket, the main engine and two thruster pods.
+    add(body, along(turned([[0.15, 0], [0.15, 0.022], [0.158, 0.026], [0.158, 0.034], [0.14, 0.034], [0.14, 0]]), v(-1, 0, 0)), alloy, -L);
+    add(body, along(bolts(24, 0.154, 0, 0.003), v(-1, 0, 0)), steel, -L - 0.002);
+    add(body, along(turned([[0.02, 0], [0.014, 0.018], [0.03, 0.05], [0.052, 0.1], [0.054, 0.1], [0.032, 0.05]]), v(-1, 0, 0)), dark, -L);
+    for (const s of [-1, 1]) {
+      add(body, box(0.03, 0.036, 0.036), blackFoil, -L - 0.012, s * 0.17, 0.1);
+      for (const d of [v(-1, 0, 0), v(0, s, 0), v(0, 0, 1)]) add(body, along(turned([[0.004, 0], [0.0035, 0.008], [0.0085, 0.022]], 20), d), dark, -L - 0.012 + d.x * 0.015, s * 0.17 + d.y * 0.018, 0.1 + d.z * 0.018);
+    }
+    // Right: a gusseted bracket that carries the arm's flange at 45 degrees.
+    const n = v(1, 1, 0).normalize(), t = v(1, -1, 0).normalize(), P = (a: number, d: number) => mount.clone().addScaledVector(t, a).addScaledVector(n, d);
+    const hi = P(-0.1, -0.014), lo = P(0.1, -0.014), shape = new THREE.Shape([new THREE.Vector2(L, hi.y), new THREE.Vector2(Math.max(L, hi.x), hi.y), new THREE.Vector2(lo.x, lo.y), new THREE.Vector2(L, lo.y - 0.1)]);
+    const hole = new THREE.Path();
+    hole.absarc(L + (lo.x - L) * 0.36, lo.y + 0.018, 0.026, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+    for (const z of [-0.07, 0.062]) add(body, new THREE.ExtrudeGeometry(shape, { depth: 0.008, bevelEnabled: false }), alloy, 0, 0, z);
+    const deck = add(body, box(0.205, 0.014, 0.205), alloy, ...P(0, -0.0075).toArray());
+    deck.quaternion.setFromUnitVectors(Y, n);
+    const foot = (lo.y - 0.1 + hi.y) / 2;
+    add(body, box(0.008, hi.y - lo.y + 0.12, 0.18), alloy, L + 0.005, foot);
+    for (const z of [-0.082, 0.082]) for (let k = 0; k < 5; k++) add(body, along(bolts(1, 0, 0, 0.0034), X), steel, L + 0.009, foot + (k - 2) * 0.055, z);
+    bake(body);
+  }
+
+  // ----- the solar wing -----
+  const top = APOTHEM;
+  const mast = new THREE.Group();
+  group.add(mast);
+  add(mast, turned([[0.042, 0], [0.042, 0.01], [0.03, 0.013], [0.03, 0.036], [0, 0.036]]), alloy, 0, top);
+  add(mast, bolts(10, 0.036, 0.01, 0.003), steel, 0, top);
+  bake(mast);
+  const WING = 0.3, PANEL = 0.142;
+  add(wing, turned([[0, 0.034], [0.022, 0.034], [0.022, 0.05], [0.012, 0.053], [0.012, 0.07]]), dark, 0, top);
+  for (const s of [-1, 1]) rod(wing, v(0, top + 0.058, 0), v(s * 0.1, top + 0.118, 0), 0.0055, dark);
+  rod(wing, v(-0.115, top + 0.118, 0), v(0.115, top + 0.118, 0), 0.0055, dark);
+  for (let i = 0; i < 4; i++) {
+    const y = top + 0.126 + PANEL / 2 + i * (PANEL + 0.008);
+    add(wing, new THREE.BoxGeometry(WING, PANEL, 0.006), dark, 0, y);
+    add(wing, new THREE.PlaneGeometry(WING - 0.004, PANEL - 0.004), solar, 0, y, 0.0034);
+    for (const x of [-0.1, 0.1]) { add(wing, along(new THREE.CylinderGeometry(0.0042, 0.0042, 0.024, 12), X), steel, x, y - PANEL / 2 - 0.004); add(wing, box(0.02, 0.012, 0.009, 0.001), alloy, x, y - PANEL / 2 + 0.005); }
+    // Stiffeners across the carbon-fibre back.
+    for (const x of [-0.07, 0.07]) add(wing, box(0.008, PANEL, 0.006, 0.001), dark, x, y, -0.006);
+  }
+  bake(wing);
+
   let angle = 0;
   function track(sun: THREE.Vector3, ease: number) {
     const want = THREE.MathUtils.clamp(Math.atan2(sun.x, Math.max(0.25, sun.z)), -0.85, 0.85);
     angle += (want - angle) * ease;
-    for (const w of wings) w.rotation.y = angle;
+    wing.rotation.y = angle;
   }
-  return { group, track, steel };
+  return { group, build, track, alloy, dark, steel };
 }

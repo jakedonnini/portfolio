@@ -1,107 +1,133 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { bake } from "./bake";
-import { forward, inverse, LOWER, UPPER, type Mat4 } from "./ik";
+import { forward, homingTask, inverse, LOWER, manipulability, UPPER, type Mat4 } from "./ik";
+import { along, bolts, turned } from "./parts";
+import { wear } from "./surfaces";
 
 const { lerp } = THREE.MathUtils;
-
+/** Drawn a little larger than a real Panda. The solver works in the arm's own metres. */
+const SCALE = 1.15;
+/** The base faces up and out from the satellite's end plate. */
+const AXIS = new THREE.Vector3(1, 1, 0).normalize();
 /**
- * A 7-joint arm with the Franka Panda's dimensions. Jake's IK solver (ik.ts) works out the
- * joint angles every frame; this file only draws the links where the solver says they are.
+ * Home posture: ready above the deck with the elbow high. Found by running every card move from
+ * thousands of postures and keeping the one that stays furthest from singularities and joint limits.
  */
-export function createArm(base: THREE.Vector3) {
-  const white = new THREE.MeshPhysicalMaterial({ color: "#eeece8", roughness: 0.36, clearcoat: 0.5, clearcoatRoughness: 0.3 });
-  const dark = new THREE.MeshStandardMaterial({ color: "#191b1f", roughness: 0.42, metalness: 0.6 });
-  const orange = new THREE.MeshStandardMaterial({ color: "#ff5216", roughness: 0.45 });
-  const steel = new THREE.MeshStandardMaterial({ color: "#b4b8be", roughness: 0.28, metalness: 1 });
+const HOME = [0.2, -1.141, 0.455, -2.121, 1.072, 1.606, -0.952];
+
+/** A 7-joint arm with the Franka Panda's joints. Jake's IK solver (ik.ts) works out the angles every frame. */
+export function createArm() {
+  const rough = wear();
+  const paint = new THREE.MeshStandardMaterial({ color: "#b4b5b0", roughness: 0.8, roughnessMap: rough, metalness: 0.05 });
+  const alloy = new THREE.MeshStandardMaterial({ color: "#84898f", roughness: 0.62, roughnessMap: rough, metalness: 1 });
+  const black = new THREE.MeshStandardMaterial({ color: "#1d1f23", roughness: 0.62, roughnessMap: rough, metalness: 0.75 });
+  const steel = new THREE.MeshStandardMaterial({ color: "#d3d6da", roughness: 0.26, metalness: 1 });
+  const cable = new THREE.MeshStandardMaterial({ color: "#0e0f11", roughness: 0.8 });
   const lamp = new THREE.MeshBasicMaterial({ color: "#ffb26b" });
 
-  const add = (parent: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, z = 0) => {
+  const add = (parent: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, at?: THREE.Vector3) => {
     const o = new THREE.Mesh(g, m);
-    o.position.z = z;
+    if (at) o.position.copy(at);
     o.castShadow = o.receiveShadow = true;
     parent.add(o);
     return o;
   };
-  /** A softly bevelled disc around the z axis. */
-  const disc = (r: number, h: number) => {
-    const b = Math.min(0.01, h / 4);
-    const pts = [[0, -h / 2], [r - b, -h / 2], [r, -h / 2 + b], [r, h / 2 - b], [r - b, h / 2], [0, h / 2]].map(([x, y]) => new THREE.Vector2(x, y));
-    return new THREE.LatheGeometry(pts, 48).rotateX(Math.PI / 2);
-  };
+  const Z = new THREE.Vector3(0, 0, 1), v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-  // The solver's world has z up; the scene has y up.
-  const root = new THREE.Group();
-  root.position.copy(base);
-  root.rotation.x = -Math.PI / 2;
+  /** A motor housing around the joint's z axis, with a bolted cover at each end. */
+  const housing = (link: THREE.Object3D, r: number, w: number, capped: boolean) => {
+    const h = w / 2, c = 0.004;
+    add(link, along(turned([[0, -h], [r - c, -h], [r, -h + c], [r, -h * 0.5], [r - 0.003, -h * 0.5 + 0.002], [r - 0.003, h * 0.5 - 0.002], [r, h * 0.5], [r, h - c], [r - c, h], [0, h]]), Z), alloy);
+    for (const s of [-1, 1]) {
+      const y = s * h;
+      if (capped) {
+        add(link, along(turned([[r * 0.9, y], [r * 0.9, y + s * 0.008], [r * 0.84, y + s * 0.011], [r * 0.58, y + s * 0.011], [r * 0.56, y + s * 0.006], [r * 0.34, y + s * 0.006], [r * 0.32, y + s * 0.013], [0, y + s * 0.013]].map(([a, b]) => [a, b] as [number, number]) , 48), Z), black).material = blackBoth;
+        add(link, along(bolts(10, r * 0.71, y + s * 0.011, r * 0.05, s), Z), steel);
+      } else add(link, along(bolts(12, r * 0.93, y, r * 0.05, s), Z), steel);
+    }
+  };
+  const blackBoth = black.clone();
+  blackBoth.side = THREE.DoubleSide;
+
+  const root = new THREE.Group(), side = Z.clone();
+  root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, AXIS.clone().cross(side), AXIS));
+  root.scale.setScalar(SCALE);
 
   const links = Array.from({ length: 8 }, () => { const g = new THREE.Group(); g.matrixAutoUpdate = false; root.add(g); return g; });
   const rest = forward([0, 0, 0, -1, 0, 1, 0]).map((m) => new THREE.Matrix4().set(...(m as Parameters<THREE.Matrix4["set"]>)));
-  add(root, disc(0.085, 0.03), dark, 0.015);
-  add(root, disc(0.07, 0.09), white, 0.07);
+  // Base: a bolted flange, then the first motor.
+  add(root, along(turned([[0, 0], [0.088, 0], [0.088, 0.012], [0.085, 0.015], [0.066, 0.015], [0.066, 0.032], [0.06, 0.04], [0.06, 0.1], [0, 0.1]]), Z), alloy);
+  add(root, along(bolts(16, 0.077, 0.015, 0.0045), Z), steel);
+  add(root, along(turned([[0.0625, 0.052], [0.0625, 0.088]]), Z), paint);
 
   const fingers: { f: THREE.Group; s: number }[] = [];
   links.forEach((link, i) => {
     const inv = rest[i].clone().invert();
-    // The previous joint's centre and axis do not move in this link's frame.
+    // The previous joint's centre does not move in this link's frame.
     const from = new THREE.Vector3().setFromMatrixPosition(i ? rest[i - 1] : new THREE.Matrix4().makeTranslation(0, 0, 0.1)).applyMatrix4(inv);
-    const axis = new THREE.Vector3(0, 0, 1).transformDirection(i ? rest[i - 1] : new THREE.Matrix4()).transformDirection(inv);
-    const len = from.length(), r = i < 4 ? 0.054 : i < 6 ? 0.047 : 0.04;
-    const along = from.clone().negate().normalize();
+    const len = from.length(), dir = from.clone().negate().normalize(), r = i < 4 ? 0.05 : i < 6 ? 0.043 : 0.037;
+
     if (i < 7 && len > 0.02) {
-      const s = Math.sign(axis.dot(along)) || 1;
-      const mid = Math.abs(axis.dot(along)) > 0.5 ? from.clone().addScaledVector(axis, s * len * 0.55) : from.clone().multiplyScalar(0.5);
-      const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([from, mid, new THREE.Vector3()], false, "centripetal"), 28, r, 32);
-      add(link, tube, white);
+      // Leave the previous motor along its axis if it rolls, then run a straight boom to this one.
+      const t = r * 0.8, a = from.clone(), b = v(0, 0, 0);
+      const boom = turned([[t, 0], [t, len]], 40), d = along(boom, dir);
+      add(link, d, paint, a);
+      if (len > 0.1) {
+        for (const k of [0.3, 0.72]) add(link, along(turned([[t, -0.007], [t + 0.0035, -0.006], [t + 0.0035, 0.006], [t, 0.007]], 40), dir), alloy, a.clone().lerp(b, k));
+        // A cable run, clipped to the outside of the boom.
+        const out = new THREE.Vector3().crossVectors(dir, Math.abs(dir.z) > 0.7 ? v(1, 0, 0) : Z).normalize();
+        for (const k of [-0.006, 0.006]) {
+          const q = new THREE.Vector3().crossVectors(dir, out).multiplyScalar(k), P = (f: number, o: number) => a.clone().lerp(b, f).addScaledVector(out, o).add(q);
+          add(link, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([P(0.06, t * 0.7), P(0.2, t + 0.006), P(0.5, t + 0.007), P(0.8, t + 0.006), P(0.94, t * 0.7)]), 20, 0.0042, 8), cable);
+        }
+      }
     }
     if (i === 7) {
-      // A two-finger gripper. Its fingers close along the tool's y axis, either side of a card.
-      add(link, disc(0.043, 0.03), white, -0.14);
-      add(link, disc(0.046, 0.01), orange, -0.121);
-      add(link, disc(0.041, 0.008), lamp, -0.113).castShadow = false;
-      add(link, new RoundedBoxGeometry(0.066, 0.15, 0.05, 3, 0.012), dark, -0.085);
+      // A two-jaw gripper. Its jaws close along the tool's y axis, either side of a card.
+      add(link, along(turned([[0, -0.158], [0.04, -0.158], [0.04, -0.14], [0.034, -0.137], [0.034, -0.128], [0, -0.128]]), Z), alloy);
+      add(link, along(bolts(8, 0.0355, -0.14, 0.0028), Z), steel);
+      add(link, new RoundedBoxGeometry(0.06, 0.13, 0.05, 2, 0.004), black, v(0, 0, -0.103));
+      add(link, new RoundedBoxGeometry(0.064, 0.05, 0.034, 2, 0.003), alloy, v(0, 0, -0.1));
       for (const s of [-1, 1]) {
+        add(link, new THREE.BoxGeometry(0.01, 0.12, 0.006), steel, v(s * 0.016, 0, -0.076));
+        // Wrist camera and its lamp.
+        add(link, new THREE.CylinderGeometry(0.008, 0.008, 0.03, 20).rotateX(Math.PI / 2), black, v(0.04, s * 0.014, -0.1));
         const f = new THREE.Group();
         link.add(f);
-        add(f, new RoundedBoxGeometry(0.03, 0.02, 0.07, 2, 0.005), steel, -0.03).position.y = s * 0.012;
-        add(f, new RoundedBoxGeometry(0.034, 0.008, 0.03, 2, 0.003), orange, -0.006).position.y = s * 0.003;
+        add(f, new RoundedBoxGeometry(0.046, 0.022, 0.018, 2, 0.002), alloy, v(0, s * 0.012, -0.066));
+        add(f, new RoundedBoxGeometry(0.03, 0.01, 0.052, 2, 0.002), alloy, v(0, s * 0.011, -0.034));
+        add(f, new THREE.BoxGeometry(0.032, 0.006, 0.026), cable, v(0, s * 0.003, -0.006));
         fingers.push({ f, s });
       }
+      add(link, new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 16).rotateX(Math.PI / 2), lamp, v(0.04, 0, -0.084)).castShadow = false;
       return;
     }
-    const across = Math.abs(along.z) < 0.5; // A hinge, as opposed to a joint that rolls along the link.
-    const w = across ? r * 2.5 : r * 1.3;
-    add(link, disc(r * 1.16, w), white);
-    for (const s of [-1, 1]) {
-      add(link, disc(r * 1.12, 0.008), dark, s * (w / 2 + 0.003));
-      if (!across) continue;
-      add(link, disc(r * 0.84, 0.01), orange, s * (w / 2 + 0.01));
-      add(link, disc(r * 0.34, 0.01), steel, s * (w / 2 + 0.016));
-    }
-    if (!across) add(link, disc(r * 1.18, 0.01), orange);
+    const hinge = Math.abs(dir.z) < 0.5; // As opposed to a joint that rolls along the boom.
+    housing(link, r * 1.12, hinge ? r * 2.3 : r * 1.25, hinge);
   });
 
   fingers.forEach(({ f }) => bake(f));
   links.forEach((l) => bake(l, fingers.map(({ f }) => f)));
 
-  let q = [-0.6, 0, 0, -Math.PI / 2, 0, Math.PI / 2, Math.PI / 4];
-  const x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3();
-  const stats = { error: 0, limit: 9 };
+  let q = [...HOME];
+  const secondary = homingTask(HOME), goal = new THREE.Matrix4(), toArm = new THREE.Matrix4(), turn = new THREE.Quaternion(), local = new THREE.Vector3(), ONE = v(1, 1, 1);
+  const stats = { error: 0, limit: 9, manipulability: 0 };
 
   /** Ask the solver to bring the tool to `p`, pointing along the z axis of `rot`. Returns the miss distance. */
   function reach(p: THREE.Vector3, rot: THREE.Quaternion, grip: number, steps = 6) {
-    for (const { f, s } of fingers) f.position.y = s * lerp(0.042, 0.017, grip);
-    x.set(1, 0, 0).applyQuaternion(rot);
-    y.set(0, 1, 0).applyQuaternion(rot);
-    z.set(0, 0, 1).applyQuaternion(rot);
-    const dx = p.x - base.x, dy = p.y - base.y, dz = p.z - base.z;
-    const target: Mat4 = [x.x, y.x, z.x, dx, -x.z, -y.z, -z.z, -dz, x.y, y.y, z.y, dy, 0, 0, 0, 1];
-    q = inverse(target, q, { alpha: steps > 50 ? 0.2 : 0.5, maxSteps: steps, damping: 0.02 }).q;
+    for (const { f, s } of fingers) f.position.y = s * lerp(0.036, 0.0118, grip);
+    root.updateMatrix();
+    local.copy(p).applyMatrix4(toArm.copy(root.matrix).invert());
+    goal.compose(local, turn.copy(root.quaternion).invert().multiply(rot), ONE);
+    const target = goal.clone().transpose().elements as unknown as Mat4; // three.js is column-major, the solver row-major.
+    q = inverse(target, q, { alpha: steps > 50 ? 0.2 : 0.5, maxSteps: steps, damping: 0.02, secondary }).q;
     const T = forward(q);
     links.forEach((l, i) => { l.matrix.set(...(T[i] as Parameters<THREE.Matrix4["set"]>)); l.matrixWorldNeedsUpdate = true; });
-    stats.error = Math.hypot(T[7][3] - dx, T[7][7] + dz, T[7][11] - dy);
-    stats.limit = Math.min(...q.map((v, i) => Math.min(v - LOWER[i], UPPER[i] - v)));
+    stats.error = Math.hypot(T[7][3] - target[3], T[7][7] - target[7], T[7][11] - target[11]) * SCALE;
+    stats.limit = Math.min(...q.map((a, i) => Math.min(a - LOWER[i], UPPER[i] - a)));
+    stats.manipulability = manipulability(q);
     return stats.error;
   }
-  return { root, reach, lamp, stats };
+  return { root, reach, lamp, stats, get joints() { return q; } };
 }

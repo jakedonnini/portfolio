@@ -99,13 +99,41 @@ function pinv(J: number[][], damping: number): number[][] {
 }
 
 /** Secondary task: ease every joint towards the middle of its range. */
-const jointCenteringTask = (q: number[], rate = 0.5) => q.map((v, i) => (-rate * 2 * (v - CENTER[i])) / (UPPER[i] - LOWER[i]));
+export const jointCenteringTask = (q: number[], rate = 0.5) => q.map((v, i) => (-rate * 2 * (v - CENTER[i])) / (UPPER[i] - LOWER[i]));
+
+/** Yoshikawa's manipulability, sqrt(det(J Jt)). It falls to zero at a singularity. */
+export function manipulability(q: number[]): number {
+  const J = calcJacobian(forward(q)), A = J.map((row) => J.map((other) => row.reduce((s, v, k) => s + v * other[k], 0)));
+  let det = 1;
+  for (let c = 0; c < 6; c++) {
+    let p = c;
+    for (let i = c + 1; i < 6; i++) if (Math.abs(A[i][c]) > Math.abs(A[p][c])) p = i;
+    [A[c], A[p]] = [A[p], A[c]];
+    det *= A[c][c];
+    if (!A[c][c]) return 0;
+    for (let i = c + 1; i < 6; i++) { const f = A[i][c] / A[c][c]; for (let k = c; k < 6; k++) A[i][k] -= f * A[c][k]; }
+  }
+  return Math.sqrt(Math.abs(det));
+}
+
+/**
+ * Secondary task for a known job: ease towards a home posture chosen for it, while climbing
+ * the manipulability gradient, which leads away from singularities.
+ */
+export const homingTask = (home: number[], rate = 0.5, gain = 1) => (q: number[]) => {
+  const w = manipulability(q), h = 1e-3;
+  return q.map((v, i) => {
+    const nudged = [...q];
+    nudged[i] += h;
+    return (-rate * 2 * (v - home[i])) / (UPPER[i] - LOWER[i]) + (gain * (manipulability(nudged) - w)) / h;
+  });
+};
 
 export interface Solution { q: number[]; success: boolean; steps: number; rollout: number[][] }
-export interface Options { alpha?: number; maxSteps?: number; linearTol?: number; angularTol?: number; damping?: number; keepRollout?: boolean }
+export interface Options { alpha?: number; maxSteps?: number; linearTol?: number; angularTol?: number; damping?: number; keepRollout?: boolean; secondary?: (q: number[]) => number[] }
 
 /** Step the joints until the end effector reaches `target`, starting from `seed`. */
-export function inverse(target: Mat4, seed: number[], { alpha = 0.2, maxSteps = 2000, linearTol = 1e-4, angularTol = 1e-3, damping = 0, keepRollout = false }: Options = {}): Solution {
+export function inverse(target: Mat4, seed: number[], { alpha = 0.2, maxSteps = 2000, linearTol = 1e-4, angularTol = 1e-3, damping = 0, keepRollout = false, secondary = jointCenteringTask }: Options = {}): Solution {
   const q = [...seed], rollout: number[][] = [];
   let steps = 0;
   for (; steps < maxSteps; steps++) {
@@ -115,7 +143,7 @@ export function inverse(target: Mat4, seed: number[], { alpha = 0.2, maxSteps = 
     const v = [target[3] - e[3], target[7] - e[7], target[11] - e[11], ...calcAngDiff(target, e)];
     const J = calcJacobian(T), Jp = pinv(J, damping);
     // Secondary task, projected into the null space so that it never disturbs the first.
-    const center = jointCenteringTask(q);
+    const center = secondary(q);
     const Jc = J.map((row) => row.reduce((s, x, k) => s + x * center[k], 0));
     const [distance, angle] = distanceAndAngle(e, target);
     if (distance < linearTol && angle < linearTol) break;

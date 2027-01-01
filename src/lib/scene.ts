@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { createArm } from "./arm";
 import { createEarth, createStars, glowTexture } from "./earth";
-import { createSatellite } from "./satellite";
+import { bolts, along } from "./parts";
+import { APOTHEM, createSatellite, FACE } from "./satellite";
 import { ALTITUDE, createSim } from "./sim";
 
 export interface CardMedia { title: string; image: string; alt?: string; video?: string }
@@ -20,8 +21,9 @@ interface Options {
 }
 
 const H = 0.64, SPINE = 0.09, W = (H * 4) / 3 + SPINE;
-const TURN = 0.96, STEP = 0.185, GRIP = new THREE.Vector3(-0.3, H / 2 - 0.016, -0.014);
-const BASE = new THREE.Vector3(0.32, -0.15, 0.1), SWING = 0.96, FOV = 30, DOCK_FOV = 62;
+const TURN = 0.96, STEP = 0.185, GRIP = new THREE.Vector3(0, H / 2 - 0.016, -0.014);
+/** The camera swings down by this much to face the screen. */
+const SWING = Math.PI / 4, FOV = 30, DOCK_FOV = 62;
 const { lerp, smoothstep, clamp } = THREE.MathUtils;
 /** Points the gripper down at a card's top edge. */
 const DOWN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
@@ -36,7 +38,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#010207");
-  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.02, 400);
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 400);
 
   const loader = new THREE.TextureLoader();
   const load = async (url: string) => { const t = await loader.loadAsync(url); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
@@ -62,7 +64,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   const earthshine = new THREE.HemisphereLight("#8fc0ff", "#10141f", 0.6);
   earthshine.position.set(0, 0, -1);
   const fill = new THREE.DirectionalLight("#bcd4ff", 0.5);
-  fill.position.set(-2, 1, 4);
+  fill.position.set(-2, -0.6, 4);
   scene.add(key, earthshine, fill);
 
   // A small studio to reflect, turned so that its bright panel always sits where the Sun is.
@@ -77,11 +79,13 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   panel("#6f9ce0", 0.9, [0, -7, -4], 12, 9);
   panel("#39465e", 0.7, [0, 7, 0], 12, 12);
   panel("#2a2f3a", 0.8, [-8, 0, 0], 10, 10);
+  // Thin bright strips and dark gaps, so that foil and machined metal have something crisp to pick up.
+  for (const [x, y, k] of [[-5, 4, 5], [5, 5, 3], [6, -3, 2.4], [-6, -2, 1.6]]) panel("#dfe9ff", k, [x, y, 3], 0.7, 6);
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(studio, 0.02).texture;
   const aim = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
 
   // ----- satellite and arm -----
-  const sat = createSatellite(BASE), arm = createArm(BASE);
+  const sat = createSatellite(), arm = createArm();
   scene.add(sat.group, arm.root);
 
   // ----- cards -----
@@ -165,49 +169,60 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
       if (b) seconds.set(i, b);
     }
     if (!b) return;
-    if (!on) return b.video?.pause();
-    await b.video?.play().catch(() => {});
-    c.u.next.value = b.texture;
-    c.u.raw.value = b.video ? 1 : 0;
-    c.ready = 1;
+    if (on) {
+      await b.video?.play().catch(() => {});
+      c.u.next.value = b.texture;
+      c.u.raw.value = b.video ? 1 : 0;
+      c.ready = 1;
+    } else b.video?.pause();
+    if (opts.still) draw(0, 1);
+  }
+  /** A card shows its second picture only while the arm presents it and the pointer is on it. */
+  let over = -1, revealed = -1;
+  function reveal() {
+    const want = held >= 0 && !busy && over === held ? held : -1;
+    if (want === revealed) return;
+    if (revealed >= 0) setReveal(revealed, false);
+    revealed = want;
+    if (want >= 0) setReveal(want, true);
   }
 
   // ----- the monitor -----
-  const monitor = new THREE.Group(), SH = 0.25, seat = new THREE.Vector3(-0.4, 0.03, 0.17);
-  const normal = new THREE.Vector3(-Math.sin(SWING), 0, Math.cos(SWING)), side = new THREE.Vector3(Math.cos(SWING), 0, Math.sin(SWING));
+  // It fills the face just below the one we start on. Its glass is off until the camera comes near.
+  const monitor = new THREE.Group(), seat = new THREE.Vector3(0, -Math.sin(SWING), Math.cos(SWING)).multiplyScalar(APOTHEM + 0.009);
+  const side = new THREE.Vector3(1, 0, 0), up = new THREE.Vector3(0, Math.cos(SWING), Math.sin(SWING)), mount = new THREE.Vector3();
   monitor.position.copy(seat);
-  monitor.rotation.y = -SWING;
+  monitor.rotation.x = SWING;
   scene.add(monitor);
-  const shell = new THREE.MeshPhysicalMaterial({ color: "#d9d5cb", roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.4 });
-  const black = new THREE.MeshStandardMaterial({ color: "#14161a", roughness: 0.6, metalness: 0.3 });
-  const tube = { page: { value: null as THREE.Texture | null }, open: { value: 0 }, time: { value: 0 }, px: { value: new THREE.Vector2(1, 1) }, sun: { value: sim.sun } };
+  const tube = { page: { value: null as THREE.Texture | null }, open: { value: 0 }, power: { value: 0 }, time: { value: 0 }, px: { value: new THREE.Vector2(1, 1) }, sun: { value: sim.sun } };
   const screenMat = new THREE.ShaderMaterial({
     uniforms: tube, toneMapped: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor,
     vertexShader: `varying vec2 vUv; varying vec3 vN,vX,vY,vV; void main(){ vUv=uv; mat3 m=mat3(modelMatrix); vN=m*vec3(0.,0.,1.); vX=m*vec3(1.,0.,0.); vY=m*vec3(0.,1.,0.); vec4 w=modelMatrix*vec4(position,1.); vV=cameraPosition-w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    // Far away it shows a picture of the page. Docked, it turns clear and only the glass and scanlines remain.
-    fragmentShader: `uniform sampler2D page; uniform float open,time; uniform vec2 px; uniform vec3 sun; varying vec2 vUv; varying vec3 vN,vX,vY,vV;
+    // While we approach it shows a picture of the page. Docked, the picture clears and the real page
+    // shows through; the grain, scanlines and glass are drawn over both in the same way.
+    fragmentShader: `uniform sampler2D page; uniform float open,power,time; uniform vec2 px; uniform vec3 sun; varying vec2 vUv; varying vec3 vN,vX,vY,vV;
+      float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
       void main(){
-        vec2 k=vUv-.5, p=abs(k)*px, r=p-px*.5+26.; float d=length(max(r,0.))+min(max(r.x,r.y),0.)-26.;
-        float inside=1.-smoothstep(-1.5,0.,d);
-        vec3 c=texture2D(page,vUv).rgb*1.25; float roll=.5+.5*sin(vUv.y*9.-time*1.6); c*=.93+.07*roll;
-        float line=.5+.5*sin(vUv.y*px.y*2.0944);
-        float edge=smoothstep(-46.,0.,d);
-        float shade=.10*line+.5*edge*edge;
+        vec2 k=vUv-.5, r=abs(k)*px-px*.5+26.; float d=length(max(r,0.))+min(max(r.x,r.y),0.)-26.;
+        float inside=1.-smoothstep(-1.5,0.,d), edge=smoothstep(-70.,0.,d);
+        // Switching on: a bright line runs across, then opens up into the picture.
+        float wide=smoothstep(0.,.28,power), tall=smoothstep(.24,.62,power), warm=smoothstep(.5,1.,power);
+        float lit=step(abs(k.x),wide*.5)*step(abs(k.y),.003+tall*.5)*step(.001,power);
+        vec3 pic=linearToOutputTexel(vec4(texture2D(page,vUv).rgb,1.)).rgb;
+        pic=mix(vec3(.82,.93,1.),pic,warm*.55+tall*.45)*lit;
+        // Grain at about 24 frames a second, scanlines, and a soft band that rolls slowly down.
+        float frame=floor(time*24.), n=hash(floor(gl_FragCoord.xy)+mod(frame,97.)*vec2(17.,31.))+hash(floor(gl_FragCoord.xy/2.)+mod(frame,89.)*vec2(23.,11.))-1.;
+        float line=.5+.5*sin(vUv.y*px.y*2.0944), roll=smoothstep(.0,.12,abs(fract(vUv.y+time*.07)-.5));
+        float dark=(.13*line+max(0.,-n)*.24+.05*roll)*lit+.5*edge*edge;
+        float glow=(max(0.,n)*.11+(1.-roll)*.025)*lit;
         vec3 N=normalize(normalize(vN)+normalize(vX)*k.x*.5+normalize(vY)*k.y*.5), V=normalize(vV);
-        float h=max(dot(N,normalize(normalize(sun)+V)),0.);
-        vec3 shine=vec3(.75,.88,1.)*(pow(h,60.)*.06+edge*edge*.03);
-        vec3 near=shine; vec3 far=c*(1.-shade)+shine;
-        float a=mix(1.,shade,open);
-        gl_FragColor=vec4(mix(far,near,open),a);
-        #include <colorspace_fragment>
-        gl_FragColor=mix(vec4(0.,0.,0.,1.),gl_FragColor,inside);
+        float h=max(dot(N,normalize(normalize(sun)+V)),0.), off=1.-.8*lit;
+        vec3 shine=vec3(.75,.88,1.)*(pow(h,50.)*.3*off+pow(1.-max(dot(N,V),0.),3.)*.22*off+.02);
+        float clear=open*step(.999,power);
+        vec3 c=pic*(1.-clear)*(1.-dark)+shine+vec3(.8,.95,1.)*glow;
+        gl_FragColor=mix(vec4(0.,0.,0.,1.),vec4(c,1.-clear*(1.-dark)),inside);
       }`,
   });
-  const arms = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.3, 16), sat.steel);
-  arms.position.set(-0.24, 0.02, 0.03);
-  arms.rotation.z = Math.PI / 2;
-  arms.castShadow = true;
-  scene.add(arms);
 
   /** A drawing of the page for the distant screen, so you can see where scrolling leads. */
   function drawPage(w: number, h: number) {
@@ -227,29 +242,49 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     return t;
   }
 
-  let view = { w: 1, h: 1, back: 3.55, lookX: 0, lookY: 0, tall: false }, dock = { distance: 0.3, x: 0, y: 0 };
+  let view = { w: 1, h: 1, back: 3.55, lookX: 0, lookY: 0, tall: false }, dock = { distance: 0.3, x: 0, y: 0 }, built = 0;
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight, aspect = w / h;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(1.5e6 / (w * h))));
     renderer.setSize(w, h, false);
     camera.aspect = aspect;
     const tall = aspect < 0.95;
-    view = { w, h, tall, back: tall ? 3.55 * clamp(0.72 / aspect, 1, 1.62) : 3.55 * Math.max(1, 1.62 / aspect), lookX: tall ? 0.42 : 0, lookY: tall ? 0.1 : 0 };
+    view = { w, h, tall, back: tall ? 3.55 * clamp(0.72 / aspect, 1, 1.62) : 3.55 * Math.max(1, 1.62 / aspect), lookX: tall ? 0.42 : 0, lookY: tall ? 0.16 : 0.1 };
     // Size the monitor to the window, and find the camera position that lines its glass up with the page.
-    const r = opts.screen(), SW = (SH * r.width) / r.height, unit = SH / r.height;
+    const r = opts.screen(), SH = Math.min(FACE - 0.034, (0.37 * r.height) / r.width), SW = (SH * r.width) / r.height, unit = SH / r.height;
     dock = { distance: (h / 2) * unit / Math.tan(THREE.MathUtils.degToRad(DOCK_FOV / 2)), x: (w / 2 - r.left - r.width / 2) * unit, y: (r.top + r.height / 2 - h / 2) * unit };
     for (const o of [...monitor.children] as THREE.Mesh[]) { monitor.remove(o); o.geometry.dispose(); }
-    const bezel = 15 * unit, rad = 26 * unit;
-    const ring = rounded(SW + bezel * 2, SH + bezel * 2, rad + bezel);
+    // The body is only a little wider than the glass, so that space shows at both sides once docked.
+    const length = clamp(SW + 0.018, 0.3, 0.39);
+    if (Math.abs(length - built) > 0.002) {
+      built = length;
+      mount.set(length / 2 + 0.075, 0.1, 0);
+      sat.build(length, mount);
+      arm.root.position.copy(mount);
+      arm.root.updateMatrixWorld(true);
+    }
+    const rad = 26 * unit, FW = Math.min(length - 0.004, SW + 0.05), FH = FACE - 0.013;
+    const ring = rounded(FW, FH, 0.006);
     ring.holes.push(rounded(SW - 2 * unit, SH - 2 * unit, rad, new THREE.Path() as THREE.Shape));
-    const frame = new THREE.Mesh(new THREE.ExtrudeGeometry(ring, { depth: 0.012, bevelEnabled: true, bevelSize: bezel * 0.2, bevelThickness: bezel * 0.3, bevelSegments: 5, curveSegments: 12 }), shell);
-    frame.position.z = -0.0075;
-    const back = new THREE.Mesh(new THREE.ExtrudeGeometry(rounded(SW * 0.94, SH * 0.94, rad), { depth: 0.09, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.03, bevelSegments: 4 }), black);
-    back.position.z = -0.14;
+    const frame = new THREE.Mesh(new THREE.ExtrudeGeometry(ring, { depth: 0.006, bevelEnabled: true, bevelSize: 0.0012, bevelThickness: 0.0015, bevelSegments: 2, curveSegments: 12 }), sat.dark);
+    frame.position.z = -0.0068;
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), screenMat);
     screen.renderOrder = 50;
-    for (const o of [frame, back]) o.castShadow = o.receiveShadow = true;
-    monitor.add(back, frame, screen);
+    frame.castShadow = frame.receiveShadow = true;
+    monitor.add(frame, screen);
+    const nx = Math.round(FW / 0.045);
+    for (let i = 0; i < nx; i++) for (const e of [-1, 1]) {
+      const b = new THREE.Mesh(along(bolts(1, 0, 0, 0.0017), Z), sat.steel);
+      b.position.set(-FW / 2 + (FW * (i + 0.5)) / nx, e * (FH / 2 - 0.0045), 0.0006);
+      monitor.add(b);
+    }
+    // On a narrow screen the glass is a small window in a wide face.
+    if (length - FW > 0.03) for (const e of [-1, 1]) {
+      const w = (length - FW) / 2 - 0.006, m = new THREE.Mesh(new THREE.BoxGeometry(w, FH, 0.006), sat.alloy);
+      m.position.set(e * (FW / 2 + w / 2 + 0.002), 0, -0.006);
+      m.castShadow = m.receiveShadow = true;
+      monitor.add(m);
+    }
     tube.px.value.set(r.width, r.height);
     tube.page.value?.dispose();
     tube.page.value = drawPage(r.width, r.height);
@@ -262,16 +297,17 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   const edgeX = Math.cos(TURN), edgeZ = -Math.sin(TURN);
 
   /** A card's place in the deck, `d` places from the front. Cards leave by dipping under and rejoin at the far end. */
-  function slot(d: number, out: Pose): Pose {
-    const dip = d < 0 ? -d : 0, x = 0.84 + Math.max(0, d) * STEP + aside * 0.4 + dip * dip * 0.35;
+  function slot(d: number, out: Pose, shift = aside): Pose {
+    const dip = d < 0 ? -d : 0, x = 0.84 + Math.max(0, d) * STEP + shift * 0.4 + dip * dip * 0.35;
     out.p.set(x + (edgeX * W) / 2, -0.1 - dip * dip * 1.9 - dip * 0.1, 0.42 - Math.max(0, d) * 0.03 + (edgeZ * W) / 2 + dip * 0.12);
     out.yaw = TURN - dip * 0.5;
     out.back = 0;
     return out;
   }
   const pose = (): Pose => ({ p: new THREE.Vector3(), yaw: 0, back: 0 });
-  const front = () => slot(0, pose());
-  const shown = (out = pose()) => { out.p.set((view.tall ? 0.5 : 0.74) + mx * 0.03, 0.02 + my * 0.02, 0.65); out.yaw = mx * 0.16; out.back = 0; return out; };
+  // The arm always works to the front slot's resting place, even while the deck is still sliding back to it.
+  const front = () => slot(0, pose(), 0);
+  const shown = (out = pose()) => { out.p.set((view.tall ? 0.5 : 0.76) + mx * 0.03, 0.13 + my * 0.02, 0.58); out.yaw = mx * 0.16; out.back = 0; return out; };
   /** Slid clear of its neighbours, towards us along its own plane. */
   const clear = () => { const o = front(); o.p.x -= edgeX * 0.62; o.p.z -= edgeZ * 0.62; o.p.y += 0.06; o.yaw *= 0.9; return o; };
   const waiting = () => { const o = front(); o.back = 0.13; o.p.y += my * 0.05; o.p.z += mx * 0.03; return o; };
@@ -285,9 +321,9 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   async function work() {
     if (busy) return;
     busy = true;
+    reveal();
     while (held !== wanted) {
       if (held >= 0) {
-        setReveal(held, false);
         asideTo = 0;
         await go([clear()], front, 1.35);
         held = -1;
@@ -301,9 +337,9 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
       held = i;
       asideTo = 1;
       await go([clear()], shown, 1.5);
-      if (held === wanted && opts.cards[i].video) setReveal(i, true);
     }
     busy = false;
+    if (last) { over = pick(last); reveal(); } // The card may have arrived under a resting pointer.
   }
 
   const point = (a: Pose[], k: number, out: Pose) => {
@@ -376,16 +412,21 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
 
     if (fly < 0.97) place(dt, steps);
 
-    // ----- camera: over the satellite, then round to the monitor and in -----
-    const e = smoothstep(fly, 0.02, 0.97), turn = smoothstep(fly, 0.0, 0.72), zoom = e * e * (3 - 2 * e);
-    const a = turn * SWING, radius = Math.exp(lerp(Math.log(view.back), Math.log(dock.distance), zoom)), lift = Math.sin(turn * Math.PI) * 0.34;
-    look.set(view.lookX * (1 - zoom), view.lookY * (1 - zoom), 0).lerp(at.copy(seat).addScaledVector(side, dock.x).addScaledVector(Y, dock.y), zoom);
-    camera.position.set(-Math.sin(a) * Math.cos(lift), Math.sin(lift), Math.cos(a) * Math.cos(lift)).multiplyScalar(radius).add(look);
+    // ----- camera: over the satellite, then down and round to the screen and in -----
+    const e = smoothstep(fly, 0.02, 0.97), turn = smoothstep(fly, 0, 0.8), zoom = e * e * (3 - 2 * e);
+    const a = turn * SWING, radius = Math.exp(lerp(Math.log(view.back), Math.log(dock.distance), zoom));
+    look.set(view.lookX * (1 - zoom), view.lookY * (1 - zoom), 0).lerp(at.copy(seat).addScaledVector(side, dock.x).addScaledVector(up, dock.y), zoom);
+    camera.position.set(0, -Math.sin(a), Math.cos(a)).multiplyScalar(radius).add(look);
     camera.position.x += mx * 0.07 * (1 - e);
     camera.position.y += my * 0.05 * (1 - e);
+    camera.up.set(0, Math.cos(a), Math.sin(a));
+    camera.near = lerp(0.05, 0.02, zoom);
     camera.lookAt(look);
     camera.fov = lerp(FOV, DOCK_FOV, zoom);
     camera.updateProjectionMatrix();
+    // The screen switches on as we come near, and off again as we leave.
+    const on = fly > 0.56 ? 1 : 0;
+    tube.power.value = opts.still ? on : clamp(tube.power.value + (on ? dt / 0.85 : -dt / 0.3), 0, 1);
     tube.open.value = smoothstep(fly, 0.9, 1);
     tube.time.value = t;
 
@@ -400,17 +441,15 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
 
   // ----- pointer -----
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+  let last: PointerEvent | null = null;
   const pick = (e: PointerEvent) => {
     const b = canvas.getBoundingClientRect();
     ray.setFromCamera(ptr.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), camera);
     return (ray.intersectObjects(cards.map((c) => c.face))[0]?.object.userData.i ?? -1) as number;
   };
   const hover = (i: number) => {
-    if (i === hovered) return;
-    if (hovered >= 0 && hovered !== held) setReveal(hovered, false);
-    if (hovered >= 0 && hovered === held && !opts.cards[held].video) setReveal(held, false);
-    hovered = i;
-    if (i >= 0) setReveal(i, true);
+    over = hovered = i;
+    reveal();
     canvas.style.cursor = i >= 0 ? "pointer" : "";
   };
   let drag: { x: number; deck: number; moved: boolean } | null = null;
@@ -421,6 +460,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
       if (wanted < 0 && !busy) s.deck = drag.deck - (e.clientX - drag.x) / (view.w * (view.tall ? 0.16 : 0.075));
     }
     if (e.pointerType !== "mouse") return;
+    last = e;
     s.mx = (e.clientX / innerWidth) * 2 - 1;
     s.my = -((e.clientY / innerHeight) * 2 - 1);
     hover(e.target === canvas && !drag?.moved && fly < 0.2 ? pick(e) : -1);
@@ -432,7 +472,10 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     if (moved || cancelled) { if (wanted < 0) s.deck = Math.round(s.deck); return settle(); }
     if (e.target !== canvas || fly > 0.2) return;
     const i = pick(e);
-    if (i >= 0 && i === held && !busy) opts.onOpen(i);
+    if (i >= 0 && i === held && !busy) {
+      if (e.pointerType === "mouse") opts.onOpen(i);
+      else { over = over === i ? -1 : i; reveal(); } // There is no hover on a touch screen, so a tap swaps the picture.
+    }
     else api.grab(i === held ? -1 : i);
   };
   addEventListener("pointerup", (e) => drop(e));
@@ -445,10 +488,11 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     held = wanted;
     asideTo = held >= 0 ? 1 : 0;
     draw(0, 400);
+    reveal();
   }
   const api = {
     state: s,
-    get stats() { return { worst, limit: arm.stats.limit, held, busy, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; },
+    get stats() { return { worst, limit: arm.stats.limit, manipulability: arm.stats.manipulability, joints: arm.joints, held, busy, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; },
     grab(i: number) {
       if (i === wanted) return;
       wanted = i;
