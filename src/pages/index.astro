@@ -7,7 +7,7 @@ import "../styles/satellite.css";
 
 const sorted = categories.flatMap((c) => projects.filter((p) => p.category === c.name));
 const cards = sorted.map((p) => ({ title: p.title, image: media(p.image), video: p.video && media(p.video), alt: p.alt && media(p.alt) }));
-const employers = ["SpaceX", "MIT Lincoln Laboratory", "Humatics"];
+const [now] = roles;
 ---
 
 <Layout fonts="family=Archivo:wdth,wght@75..125,400..800&family=Roboto:wght@400..800" theme="#010207">
@@ -24,7 +24,10 @@ const employers = ["SpaceX", "MIT Lincoln Laboratory", "Humatics"];
       <div class="who">
         <h1>Jake<br />Donnini</h1>
         <p class="pitch">I build robots, and the electronics that fly to space.</p>
-        <p class="jobs">{employers.map((e) => <span>{e}</span>)}</p>
+        <p class="jobs">
+          <span>{now.role} at <b>{now.company}</b></span>
+          <span>Before that, <b>SpaceX</b> and <b>MIT Lincoln Laboratory</b></span>
+        </p>
         <img src={media("jake.webp")} alt="Jake Donnini" width="400" height="400" />
       </div>
 
@@ -78,9 +81,14 @@ const employers = ["SpaceX", "MIT Lincoln Laboratory", "Humatics"];
       <h2>Experience</h2>
       <ul>
         {roles.map((r) => (
-          <li><h3>{r.company}</h3>{r.short && <p>{r.short}</p>}<p class="when">{[r.role, r.when].filter(Boolean).join(", ")}</p></li>
+          <li><h3>{r.company}</h3><p>{r.short}</p><p class="when">{r.role}, {r.when}</p></li>
         ))}
-        <li><h3>Penn</h3><p>{education.map((e) => e.degree).join(", ")}</p><p class="when">Both summa cum laude</p></li>
+      </ul>
+      <h2>Education</h2>
+      <ul>
+        {education.map((e) => (
+          <li><h3>{e.degree}</h3><p>{e.school}</p><p class="when">{e.honor}</p></li>
+        ))}
       </ul>
     </section>
 
