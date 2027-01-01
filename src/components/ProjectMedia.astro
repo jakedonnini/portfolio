@@ -1,0 +1,19 @@
+---
+import { media, type Project } from "../data/projects";
+interface Props { project: Project; eager?: boolean }
+const { project: p, eager = false } = Astro.props;
+---
+
+{/* The still, plus what hovering reveals. src/lib/reveal.ts drives it. */}
+<div class="media">
+  <img src={media(p.image)} alt={p.title} width="1200" height="900" loading={eager ? "eager" : "lazy"} decoding="async" draggable="false" />
+  {p.video && <video class="reveal" data-src={media(p.video)} muted loop playsinline preload="none" aria-hidden="true" tabindex="-1" />}
+  {p.alt && <img class="reveal" src={media(p.alt)} alt="" width="1200" height="900" loading="lazy" decoding="async" draggable="false" />}
+</div>
+
+<style is:global>
+  .media { position: relative; aspect-ratio: 4 / 3; overflow: hidden; }
+  .media > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .media .reveal { opacity: 0; transition: opacity 0.35s; }
+  .revealing .media .reveal { opacity: 1; }
+</style>

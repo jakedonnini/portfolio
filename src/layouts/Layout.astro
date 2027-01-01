@@ -1,27 +1,28 @@
 ---
-import Head from "../components/Head.astro";
-import Header from "../components/Header.astro";
-import Footer from "../components/Footer.astro";
-
-interface Props {
-  siteTitle: string;
-  siteDescription: string;
-  headerCosmeticText: string;
-}
-
-const { siteTitle, siteDescription, headerCosmeticText } = Astro.props;
+import { profile } from "../data/profile";
+import { asset } from "../data/projects";
+interface Props { fonts: string; theme: string }
+const { fonts, theme } = Astro.props;
+const description = `${profile.name}, ${profile.title.toLowerCase()}. SpaceX, MIT Lincoln Laboratory, Penn robotics.`;
 ---
 
 <!doctype html>
-<html lang="en" class="bg-primary">
+<html lang="en">
   <head>
-    <Head pageTitle={siteTitle} pageDescription={siteDescription} />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>{profile.name}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content={theme} />
+    <meta property="og:title" content={`${profile.name}, ${profile.title.toLowerCase()}`} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content={new URL(asset("site-thumbnail.png"), Astro.site)} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <link rel="icon" type="image/svg+xml" href={asset("favicon.svg")} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href={`https://fonts.googleapis.com/css2?${fonts}&display=swap`} />
   </head>
-  <body>
-    <main class="min-h-svh">
-      <Header cosmeticText={headerCosmeticText} />
-      <slot />
-      <Footer />
-    </main>
-  </body>
+  <body><slot /></body>
 </html>
