@@ -4,8 +4,8 @@
     "title": "AR Satellite Tracker",
     "repo": "jakedonnini/AR_satellite_tracker",
     "tags": ["AR", "Android", "Kotlin"],
-    "icon": "https://raw.githubusercontent.com/jakedonnini/AR_satellite_tracker/master/docs/images/globe-overhead.jpg",
-    "hover": "https://raw.githubusercontent.com/jakedonnini/AR_satellite_tracker/master/docs/images/ar-tracking.jpg"
+    "icon": "/portfolio/projects/ar-satellite-tracker-globe.jpg",
+    "hover": "/portfolio/projects/ar-satellite-tracker-phone.jpg"
   },
   {
     "slug": "kilobot-swarm",
