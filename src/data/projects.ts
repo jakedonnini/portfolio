@@ -5,6 +5,8 @@ export interface Project {
   title: string;
   repo: string;
   category: Category;
+  /** A few plain words. */
+  line: string;
   /** One sentence, plain words. */
   blurb: string;
   /** The single most impressive fact, and what it measures. */
@@ -28,6 +30,7 @@ export const projects: Project[] = [
     title: "AR Satellite Tracker",
     repo: "jakedonnini/AR_satellite_tracker",
     category: "Space",
+    line: "Names the satellite you point your phone at",
     blurb: "Point your phone at the night sky and it names the satellite you're looking at.",
     stat: ["16,000", "satellites tracked live"],
     tags: ["Android", "Kotlin", "AR"],
@@ -39,6 +42,7 @@ export const projects: Project[] = [
     title: "Logo Painting Robot",
     repo: "jakedonnini/Hue_Ros_Packages",
     category: "Robots",
+    line: "A rover that paints giant logos to within 1 cm",
     blurb: "An autonomous rover that paints huge logos on the ground, steered by RTK GPS and a Kalman filter.",
     stat: ["< 1 cm", "positioning accuracy"],
     tags: ["ROS2", "C++", "Python", "Sensor fusion"],
@@ -50,6 +54,7 @@ export const projects: Project[] = [
     title: "AR Robotics Simulator",
     repo: "jakedonnini/OpenXR_Unity_MuJoCo_ROS2_Robotics_Simulator",
     category: "Simulation",
+    line: "Hand blocks to a robot arm standing in your room",
     blurb: "Put on a headset and hand blocks to a simulated robot arm standing in your own room.",
     stat: ["4 systems", "Unity, MuJoCo, ROS2 and OpenXR as one"],
     tags: ["Unity", "MuJoCo", "ROS2", "OpenXR"],
@@ -61,6 +66,7 @@ export const projects: Project[] = [
     title: "Brain-Controlled Car",
     repo: "jakedonnini/Machine-Learning-Brain-Robotic-Interface",
     category: "Robots",
+    line: "A robot car you drive with brain signals",
     blurb: "A neural network reads EEG signals and turns them into driving commands for a robot car.",
     stat: ["200+", "EEG samples trained on"],
     tags: ["TensorFlow", "ESP32", "STM32", "RTOS"],
@@ -72,6 +78,7 @@ export const projects: Project[] = [
     title: "Franka Arm Control",
     repo: "jakedonnini/franka-arm-mpc",
     category: "Simulation",
+    line: "Moves a seven-joint arm to any target point",
     blurb: "Inverse kinematics in C++ that moves a seven-joint arm to a target point.",
     stat: ["7 joints", "simulated in real time"],
     tags: ["C++", "MuJoCo", "Eigen"],
@@ -83,6 +90,7 @@ export const projects: Project[] = [
     title: "Trophy-Hunting Robot",
     repo: "jakedonnini/MEAM_510_Robot",
     category: "Robots",
+    line: "Finds and grabs trophies on its own",
     blurb: "Tracks beacons, follows walls and grabs trophies on its own in a robot game.",
     stat: ["63 / 50", "final project score"],
     tags: ["ESP32", "C++", "PCB", "PID"],
@@ -94,6 +102,7 @@ export const projects: Project[] = [
     title: "Kilobot Swarm",
     repo: "jakedonnini/Kilobot_swarm",
     category: "Simulation",
+    line: "Simple robots that build a shape with no leader",
     blurb: "Dozens of simple robots that build a shape together, with no leader and only local rules.",
     stat: ["0 leaders", "every robot follows the same rules"],
     tags: ["Python", "Swarm control"],
@@ -105,6 +114,7 @@ export const projects: Project[] = [
     title: "Kinematics Visualizer",
     repo: "jakedonnini/Forward-Kinematics-Visualization-Tool",
     category: "Simulation",
+    line: "Shows every joint frame of a robot arm",
     blurb: "Draws every joint frame of a robot arm, so a wrong transform is obvious at a glance.",
     stat: ["Every frame", "drawn from your matrices"],
     tags: ["Python", "ROS2", "Gazebo"],

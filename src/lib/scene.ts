@@ -1,0 +1,473 @@
+import * as THREE from "three";
+import { createArm } from "./arm";
+import { createEarth, createStars, glowTexture } from "./earth";
+import { createSatellite } from "./satellite";
+import { ALTITUDE, createSim } from "./sim";
+
+export interface CardMedia { title: string; image: string; alt?: string; video?: string }
+interface Options {
+  cards: CardMedia[];
+  day: string;
+  night: string;
+  still: boolean;
+  /** Where the page sits inside the monitor, in CSS pixels. */
+  screen(): { left: number; top: number; width: number; height: number };
+  /** Where the page's pictures and headings are, measured from the top left of the glass. */
+  layout(): { pictures: { x: number; y: number; w: number; h: number }[]; words: { text: string; x: number; y: number; font: string; color: string }[] };
+  /** The card the arm is holding or fetching, or -1. */
+  onPick(i: number): void;
+  onOpen(i: number): void;
+}
+
+const H = 0.64, SPINE = 0.09, W = (H * 4) / 3 + SPINE;
+const TURN = 0.96, STEP = 0.185, GRIP = new THREE.Vector3(-0.3, H / 2 - 0.016, -0.014);
+const BASE = new THREE.Vector3(0.32, -0.15, 0.1), SWING = 0.96, FOV = 30, DOCK_FOV = 62;
+const { lerp, smoothstep, clamp } = THREE.MathUtils;
+/** Points the gripper down at a card's top edge. */
+const DOWN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+type Pose = { p: THREE.Vector3; yaw: number; back: number };
+
+export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
+  // The canvas lies over the page. Its background is opaque; the monitor's glass is a hole in it.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#010207");
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.02, 400);
+
+  const loader = new THREE.TextureLoader();
+  const load = async (url: string) => { const t = await loader.loadAsync(url); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const [day, night, ...images] = await Promise.all([loader.loadAsync(opts.day), loader.loadAsync(opts.night), ...opts.cards.map((c) => load(c.image))]);
+  const n = images.length, sim = createSim();
+
+  // ----- Earth, stars, Sun -----
+  const R = 10, earth = createEarth(renderer, day, night), stars = createStars(2400, 180);
+  earth.group.position.z = -R * ALTITUDE;
+  earth.group.scale.setScalar(R);
+  const glare = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture([[0, "#fff"], [0.02, "#fff"], [0.04, "rgba(255,240,216,.6)"], [0.16, "rgba(255,206,160,.16)"], [0.5, "rgba(140,170,255,.035)"], [1, "rgba(0,0,0,0)"]], 512),
+    blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false,
+  }));
+  scene.add(stars, earth.group, glare);
+
+  const key = new THREE.DirectionalLight("#fff3e2", 4.4);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -1.5, right: 1.5, top: 1.5, bottom: -1.5, near: 0.5, far: 8 });
+  key.shadow.bias = -0.0004;
+  key.shadow.normalBias = 0.006;
+  const earthshine = new THREE.HemisphereLight("#8fc0ff", "#10141f", 0.6);
+  earthshine.position.set(0, 0, -1);
+  const fill = new THREE.DirectionalLight("#bcd4ff", 0.5);
+  fill.position.set(-2, 1, 4);
+  scene.add(key, earthshine, fill);
+
+  // A small studio to reflect, turned so that its bright panel always sits where the Sun is.
+  const studio = new THREE.Scene();
+  const panel = (color: string, k: number, at: [number, number, number], w: number, h: number) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
+    m.position.set(...at);
+    m.lookAt(0, 0, 0);
+    studio.add(m);
+  };
+  panel("#fff1df", 14, [0, 0, 8], 4, 4);
+  panel("#6f9ce0", 0.9, [0, -7, -4], 12, 9);
+  panel("#39465e", 0.7, [0, 7, 0], 12, 12);
+  panel("#2a2f3a", 0.8, [-8, 0, 0], 10, 10);
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(studio, 0.02).texture;
+  const aim = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
+
+  // ----- satellite and arm -----
+  const sat = createSatellite(BASE), arm = createArm(BASE);
+  scene.add(sat.group, arm.root);
+
+  // ----- cards -----
+  const rounded = (w: number, h: number, r: number, at = new THREE.Shape()) => {
+    at.moveTo(-w / 2 + r, -h / 2);
+    at.lineTo(w / 2 - r, -h / 2).absarc(w / 2 - r, -h / 2 + r, r, -Math.PI / 2, 0, false);
+    at.lineTo(w / 2, h / 2 - r).absarc(w / 2 - r, h / 2 - r, r, 0, Math.PI / 2, false);
+    at.lineTo(-w / 2 + r, h / 2).absarc(-w / 2 + r, h / 2 - r, r, Math.PI / 2, Math.PI, false);
+    at.lineTo(-w / 2, -h / 2 + r).absarc(-w / 2 + r, -h / 2 + r, r, Math.PI, Math.PI * 1.5, false);
+    return at;
+  };
+  const slab = new THREE.ExtrudeGeometry(rounded(W, H, 0.026), { depth: 0.016, bevelEnabled: true, bevelSize: 0.005, bevelThickness: 0.005, bevelSegments: 3, curveSegments: 10 }).translate(0, 0, -0.022);
+  const slabMat = new THREE.MeshPhysicalMaterial({ color: "#c8d2de", metalness: 0.95, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.1 });
+  const glass = new THREE.PlaneGeometry(W, H);
+  await document.fonts.load("700 60px Archivo").catch(() => {});
+  const spine = (title: string) => {
+    const c = document.createElement("canvas");
+    c.width = 144;
+    c.height = 1024;
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#07111f";
+    g.fillRect(0, 0, 144, 1024);
+    g.translate(72, 970);
+    g.rotate(-Math.PI / 2);
+    g.fillStyle = "#fff";
+    g.textBaseline = "middle";
+    for (let size = 76; size > 30; size -= 2) { g.font = `700 ${size}px Archivo, sans-serif`; if (g.measureText(title).width < 920) break; }
+    g.fillText(title, 0, 4);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 16;
+    return t;
+  };
+  const cards = images.map((map, i) => {
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(slab, slabMat);
+    body.castShadow = body.receiveShadow = true;
+    const u = { map: { value: map }, next: { value: map }, spine: { value: spine(opts.cards[i].title) }, mixed: { value: 0 }, raw: { value: 0 }, light: { value: 1 }, gloss: { value: 1 }, sun: { value: sim.sun }, size: { value: new THREE.Vector2(W, H) }, sp: { value: SPINE } };
+    const face = new THREE.Mesh(glass, new THREE.ShaderMaterial({
+      uniforms: u, toneMapped: false,
+      vertexShader: `varying vec2 vUv; varying vec3 vN,vX,vY,vV;
+        void main(){ vUv=uv; mat3 m=mat3(modelMatrix); vN=m*vec3(0.,0.,1.); vX=m*vec3(1.,0.,0.); vY=m*vec3(0.,1.,0.);
+          vec4 w=modelMatrix*vec4(position,1.); vV=cameraPosition-w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `uniform sampler2D map,next,spine; uniform float mixed,raw,light,sp,gloss; uniform vec3 sun; uniform vec2 size; varying vec2 vUv; varying vec3 vN,vX,vY,vV;
+        void main(){
+          vec2 p=vUv*size, q=abs(p-size*.5)-size*.5+.022; float d=length(max(q,0.))+min(max(q.x,q.y),0.)-.022;
+          if(d>-.003) discard;
+          vec2 iuv=vec2((p.x-sp)/(size.x-sp),vUv.y);
+          vec3 b=texture2D(next,iuv).rgb; if(raw>.5) b=pow(b,vec3(2.2)); // video frames arrive undecoded
+          vec3 c=p.x<sp ? texture2D(spine,vec2(p.x/sp,vUv.y)).rgb : mix(texture2D(map,iuv).rgb,b,mixed);
+          vec3 N=normalize(vN),V=normalize(vV),S=normalize(sun);
+          c*=light*(.6+.5*smoothstep(-.1,.9,dot(N,S)));
+          // The glass bulges slightly, so the Sun's reflection slides across it as the orbit turns.
+          vec2 k=vUv-.5; vec3 M=normalize(N+normalize(vX)*k.x*2.2+normalize(vY)*k.y*2.4);
+          float h=max(dot(M,normalize(S+V)),0.), up=smoothstep(-.05,.2,dot(N,S));
+          float streak=abs(dot(k,vec2(.8,.6))-dot(normalize(S+V)-N,normalize(vX))*.62);
+          c+=vec3(1.,.95,.86)*up*gloss*(pow(h,300.)*.9+pow(h,40.)*.22+exp(-streak*streak*900.)*.1);
+          c+=vec3(.5,.72,1.)*pow(1.-max(dot(N,V),0.),4.)*.3;
+          gl_FragColor=vec4(c,1.);
+          #include <colorspace_fragment>
+        }`,
+    }));
+    face.position.z = 0.0005;
+    face.userData.i = i;
+    group.add(body, face);
+    scene.add(group);
+    return { group, face, u, want: 0, ready: 0, lift: 0, lit: 1 };
+  });
+
+  const seconds = new Map<number, { texture: THREE.Texture; video?: HTMLVideoElement }>();
+  async function setReveal(i: number, on: boolean) {
+    const c = cards[i], m = opts.cards[i];
+    c.want = on ? 1 : 0;
+    let b = seconds.get(i);
+    if (!b && on) {
+      if (m.video) {
+        const video = Object.assign(document.createElement("video"), { src: m.video, muted: true, loop: true, playsInline: true });
+        b = { texture: new THREE.VideoTexture(video), video };
+        b.texture.colorSpace = THREE.SRGBColorSpace;
+      } else if (m.alt) b = { texture: await load(m.alt) };
+      if (b) seconds.set(i, b);
+    }
+    if (!b) return;
+    if (!on) return b.video?.pause();
+    await b.video?.play().catch(() => {});
+    c.u.next.value = b.texture;
+    c.u.raw.value = b.video ? 1 : 0;
+    c.ready = 1;
+  }
+
+  // ----- the monitor -----
+  const monitor = new THREE.Group(), SH = 0.25, seat = new THREE.Vector3(-0.4, 0.03, 0.17);
+  const normal = new THREE.Vector3(-Math.sin(SWING), 0, Math.cos(SWING)), side = new THREE.Vector3(Math.cos(SWING), 0, Math.sin(SWING));
+  monitor.position.copy(seat);
+  monitor.rotation.y = -SWING;
+  scene.add(monitor);
+  const shell = new THREE.MeshPhysicalMaterial({ color: "#d9d5cb", roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.4 });
+  const black = new THREE.MeshStandardMaterial({ color: "#14161a", roughness: 0.6, metalness: 0.3 });
+  const tube = { page: { value: null as THREE.Texture | null }, open: { value: 0 }, time: { value: 0 }, px: { value: new THREE.Vector2(1, 1) }, sun: { value: sim.sun } };
+  const screenMat = new THREE.ShaderMaterial({
+    uniforms: tube, toneMapped: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor,
+    vertexShader: `varying vec2 vUv; varying vec3 vN,vX,vY,vV; void main(){ vUv=uv; mat3 m=mat3(modelMatrix); vN=m*vec3(0.,0.,1.); vX=m*vec3(1.,0.,0.); vY=m*vec3(0.,1.,0.); vec4 w=modelMatrix*vec4(position,1.); vV=cameraPosition-w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    // Far away it shows a picture of the page. Docked, it turns clear and only the glass and scanlines remain.
+    fragmentShader: `uniform sampler2D page; uniform float open,time; uniform vec2 px; uniform vec3 sun; varying vec2 vUv; varying vec3 vN,vX,vY,vV;
+      void main(){
+        vec2 k=vUv-.5, p=abs(k)*px, r=p-px*.5+26.; float d=length(max(r,0.))+min(max(r.x,r.y),0.)-26.;
+        float inside=1.-smoothstep(-1.5,0.,d);
+        vec3 c=texture2D(page,vUv).rgb*1.25; float roll=.5+.5*sin(vUv.y*9.-time*1.6); c*=.93+.07*roll;
+        float line=.5+.5*sin(vUv.y*px.y*2.0944);
+        float edge=smoothstep(-46.,0.,d);
+        float shade=.10*line+.5*edge*edge;
+        vec3 N=normalize(normalize(vN)+normalize(vX)*k.x*.5+normalize(vY)*k.y*.5), V=normalize(vV);
+        float h=max(dot(N,normalize(normalize(sun)+V)),0.);
+        vec3 shine=vec3(.75,.88,1.)*(pow(h,60.)*.06+edge*edge*.03);
+        vec3 near=shine; vec3 far=c*(1.-shade)+shine;
+        float a=mix(1.,shade,open);
+        gl_FragColor=vec4(mix(far,near,open),a);
+        #include <colorspace_fragment>
+        gl_FragColor=mix(vec4(0.,0.,0.,1.),gl_FragColor,inside);
+      }`,
+  });
+  const arms = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.3, 16), sat.steel);
+  arms.position.set(-0.24, 0.02, 0.03);
+  arms.rotation.z = Math.PI / 2;
+  arms.castShadow = true;
+  scene.add(arms);
+
+  /** A drawing of the page for the distant screen, so you can see where scrolling leads. */
+  function drawPage(w: number, h: number) {
+    const c = document.createElement("canvas"), k = Math.min(2, 1400 / Math.max(w, h));
+    c.width = Math.round(w * k);
+    c.height = Math.round(h * k);
+    const g = c.getContext("2d")!, { pictures, words } = opts.layout();
+    g.scale(k, k);
+    g.fillStyle = "#0a1624";
+    g.fillRect(0, 0, w, h);
+    pictures.forEach((b, i) => { if (images[i]) g.drawImage(images[i].image as HTMLImageElement, b.x, b.y, b.w, b.h); });
+    g.textBaseline = "top";
+    for (const t of words) { g.font = t.font; g.fillStyle = t.color; g.fillText(t.text, t.x, t.y); }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  }
+
+  let view = { w: 1, h: 1, back: 3.55, lookX: 0, lookY: 0, tall: false }, dock = { distance: 0.3, x: 0, y: 0 };
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight, aspect = w / h;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(1.5e6 / (w * h))));
+    renderer.setSize(w, h, false);
+    camera.aspect = aspect;
+    const tall = aspect < 0.95;
+    view = { w, h, tall, back: tall ? 3.55 * clamp(0.72 / aspect, 1, 1.62) : 3.55 * Math.max(1, 1.62 / aspect), lookX: tall ? 0.42 : 0, lookY: tall ? 0.1 : 0 };
+    // Size the monitor to the window, and find the camera position that lines its glass up with the page.
+    const r = opts.screen(), SW = (SH * r.width) / r.height, unit = SH / r.height;
+    dock = { distance: (h / 2) * unit / Math.tan(THREE.MathUtils.degToRad(DOCK_FOV / 2)), x: (w / 2 - r.left - r.width / 2) * unit, y: (r.top + r.height / 2 - h / 2) * unit };
+    for (const o of [...monitor.children] as THREE.Mesh[]) { monitor.remove(o); o.geometry.dispose(); }
+    const bezel = 15 * unit, rad = 26 * unit;
+    const ring = rounded(SW + bezel * 2, SH + bezel * 2, rad + bezel);
+    ring.holes.push(rounded(SW - 2 * unit, SH - 2 * unit, rad, new THREE.Path() as THREE.Shape));
+    const frame = new THREE.Mesh(new THREE.ExtrudeGeometry(ring, { depth: 0.012, bevelEnabled: true, bevelSize: bezel * 0.2, bevelThickness: bezel * 0.3, bevelSegments: 5, curveSegments: 12 }), shell);
+    frame.position.z = -0.0075;
+    const back = new THREE.Mesh(new THREE.ExtrudeGeometry(rounded(SW * 0.94, SH * 0.94, rad), { depth: 0.09, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.03, bevelSegments: 4 }), black);
+    back.position.z = -0.14;
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), screenMat);
+    screen.renderOrder = 50;
+    for (const o of [frame, back]) o.castShadow = o.receiveShadow = true;
+    monitor.add(back, frame, screen);
+    tube.px.value.set(r.width, r.height);
+    tube.page.value?.dispose();
+    tube.page.value = drawPage(r.width, r.height);
+  }
+
+  // ----- where things go -----
+  const s = { mx: 0, my: 0, scroll: 0, running: true, deck: 0, /** Seconds to add to the orbit clock. */ skip: 0 };
+  let mx = 0, my = 0, fly = 0, pos = 0, aside = 0, asideTo = 0, hovered = -1, held = -1, wanted = -1, busy = false, grip = 0;
+  const wrap = (x: number) => ((x % n) + n) % n;
+  const edgeX = Math.cos(TURN), edgeZ = -Math.sin(TURN);
+
+  /** A card's place in the deck, `d` places from the front. Cards leave by dipping under and rejoin at the far end. */
+  function slot(d: number, out: Pose): Pose {
+    const dip = d < 0 ? -d : 0, x = 0.84 + Math.max(0, d) * STEP + aside * 0.4 + dip * dip * 0.35;
+    out.p.set(x + (edgeX * W) / 2, -0.1 - dip * dip * 1.9 - dip * 0.1, 0.42 - Math.max(0, d) * 0.03 + (edgeZ * W) / 2 + dip * 0.12);
+    out.yaw = TURN - dip * 0.5;
+    out.back = 0;
+    return out;
+  }
+  const pose = (): Pose => ({ p: new THREE.Vector3(), yaw: 0, back: 0 });
+  const front = () => slot(0, pose());
+  const shown = (out = pose()) => { out.p.set((view.tall ? 0.5 : 0.74) + mx * 0.03, 0.02 + my * 0.02, 0.65); out.yaw = mx * 0.16; out.back = 0; return out; };
+  /** Slid clear of its neighbours, towards us along its own plane. */
+  const clear = () => { const o = front(); o.p.x -= edgeX * 0.62; o.p.z -= edgeZ * 0.62; o.p.y += 0.06; o.yaw *= 0.9; return o; };
+  const waiting = () => { const o = front(); o.back = 0.13; o.p.y += my * 0.05; o.p.z += mx * 0.03; return o; };
+
+  const now = waiting();
+  let move: { keys: Pose[]; end: () => Pose; t: number; time: number; done: () => void } | null = null;
+  const go = (via: Pose[], end: () => Pose, time: number) => new Promise<void>((done) => { move = { keys: [{ p: now.p.clone(), yaw: now.yaw, back: now.back }, ...via], end, t: 0, time, done }; });
+  const deckReady = async (i: number) => { s.deck = Math.round(pos) + ((wrap(i - Math.round(pos)) + n / 2) % n) - n / 2; while (Math.abs(pos - s.deck) > 0.015) await new Promise((r) => setTimeout(r, 16)); };
+
+  /** Put back what is held, turn the deck, fetch what is wanted. Repeats if you change your mind. */
+  async function work() {
+    if (busy) return;
+    busy = true;
+    while (held !== wanted) {
+      if (held >= 0) {
+        setReveal(held, false);
+        asideTo = 0;
+        await go([clear()], front, 1.35);
+        held = -1;
+        await go([], waiting, 0.3);
+        continue;
+      }
+      const i = wanted;
+      await deckReady(i);
+      if (i !== wanted) continue;
+      await go([], front, 0.45);
+      held = i;
+      asideTo = 1;
+      await go([clear()], shown, 1.5);
+      if (held === wanted && opts.cards[i].video) setReveal(i, true);
+    }
+    busy = false;
+  }
+
+  const point = (a: Pose[], k: number, out: Pose) => {
+    // Catmull-Rom through the key poses, so the arm never stops part-way.
+    const last = a.length - 1, x = k * last, i = Math.min(last - 1, Math.floor(x)), t = x - i;
+    const g = (j: number) => a[clamp(j, 0, last)], c = (p0: number, p1: number, p2: number, p3: number) => 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+    const [A, B, C, D] = [g(i - 1), g(i), g(i + 1), g(i + 2)];
+    out.p.set(c(A.p.x, B.p.x, C.p.x, D.p.x), c(A.p.y, B.p.y, C.p.y, D.p.y), c(A.p.z, B.p.z, C.p.z, D.p.z));
+    out.yaw = c(A.yaw, B.yaw, C.yaw, D.yaw);
+    out.back = lerp(B.back, C.back, t);
+  };
+
+  const tool = new THREE.Vector3(), rot = new THREE.Quaternion(), spot = pose(), at = new THREE.Vector3(), look = new THREE.Vector3(), cold = new THREE.Color("#ffb26b"), ok = new THREE.Color("#7dffb0");
+  let clock = 0, worst = 0; // worst: the solver's largest recent miss, in metres
+
+  function place(dt: number, steps = 6) {
+    const k = (r: number) => (opts.still ? 1 : 1 - Math.exp(-r * dt));
+    pos += (s.deck - pos) * k(7);
+    aside += (asideTo - aside) * k(4);
+    if (move) {
+      move.t = Math.min(1, move.t + dt / move.time);
+      const e = move.t * move.t * move.t * (move.t * (move.t * 6 - 15) + 10);
+      point([...move.keys, move.end()], e, now);
+      if (move.t >= 1) { const { done } = move; move = null; done(); }
+    } else Object.assign(now, held >= 0 ? shown() : waiting());
+
+    cards.forEach((c, i) => {
+      if (i === held) { c.group.position.copy(now.p); c.group.rotation.set(0, now.yaw, 0); c.group.visible = true; }
+      else {
+        let d = wrap(i - pos);
+        if (d > n - 1) d -= n;
+        slot(d, spot);
+        c.lift += ((i === hovered && wanted < 0 ? 1 : 0) - c.lift) * k(9);
+        c.group.position.copy(spot.p).add(at.set(-edgeX * c.lift * 0.09, 0, -edgeZ * c.lift * 0.09));
+        c.group.rotation.set(0, spot.yaw, 0);
+      }
+      c.lit += ((i === held ? 1.12 : i === hovered ? 1.05 : held >= 0 ? 0.45 : 0.9) - c.lit) * k(6);
+      c.u.light.value = c.lit;
+      c.u.gloss.value += ((i === held ? 0.3 : 1) - c.u.gloss.value) * k(4);
+      c.u.mixed.value += (c.want * c.ready - c.u.mixed.value) * k(8);
+    });
+    rot.setFromAxisAngle(Y, now.yaw);
+    tool.copy(GRIP).setY(GRIP.y + now.back).applyQuaternion(rot).add(now.p);
+    grip += ((held >= 0 || (wanted >= 0 && now.back < 0.02) ? 1 : 0) - grip) * k(14);
+    worst = Math.max(worst * 0.995, arm.reach(tool, rot.multiply(DOWN), grip, steps));
+    arm.lamp.color.lerpColors(cold, ok, held >= 0 ? 1 : 0);
+  }
+
+  function draw(t: number, steps?: number) {
+    const dt = Math.min(0.05, Math.max(0, t - clock));
+    clock = t;
+    const k = (r: number) => (opts.still ? 1 : 1 - Math.exp(-r * dt));
+    mx += (s.mx - mx) * k(5);
+    my += (s.my - my) * k(5);
+    fly += (s.scroll - fly) * k(9);
+    if (Math.abs(s.scroll - fly) < 0.0004) fly = s.scroll;
+
+    sim.at(opts.still ? 0 : t + s.skip);
+    earth.sun.copy(sim.sun);
+    earth.surface.quaternion.copy(sim.earth);
+    earth.drift.value = t * 0.00002;
+    stars.quaternion.copy(sim.toScene);
+    key.position.copy(sim.sun).multiplyScalar(4);
+    scene.environmentRotation.setFromQuaternion(aim.setFromUnitVectors(Z, sim.sun));
+    // When the Sun drops behind Earth's side of the sky, work lights take over.
+    const dayside = smoothstep(sim.sun.z, -0.5, 0.5);
+    earthshine.intensity = 0.25 + dayside * 0.9;
+    fill.intensity = lerp(1.7, 0.45, dayside);
+    sat.track(sim.sun, k(1.5));
+
+    if (fly < 0.97) place(dt, steps);
+
+    // ----- camera: over the satellite, then round to the monitor and in -----
+    const e = smoothstep(fly, 0.02, 0.97), turn = smoothstep(fly, 0.0, 0.72), zoom = e * e * (3 - 2 * e);
+    const a = turn * SWING, radius = Math.exp(lerp(Math.log(view.back), Math.log(dock.distance), zoom)), lift = Math.sin(turn * Math.PI) * 0.34;
+    look.set(view.lookX * (1 - zoom), view.lookY * (1 - zoom), 0).lerp(at.copy(seat).addScaledVector(side, dock.x).addScaledVector(Y, dock.y), zoom);
+    camera.position.set(-Math.sin(a) * Math.cos(lift), Math.sin(lift), Math.cos(a) * Math.cos(lift)).multiplyScalar(radius).add(look);
+    camera.position.x += mx * 0.07 * (1 - e);
+    camera.position.y += my * 0.05 * (1 - e);
+    camera.lookAt(look);
+    camera.fov = lerp(FOV, DOCK_FOV, zoom);
+    camera.updateProjectionMatrix();
+    tube.open.value = smoothstep(fly, 0.9, 1);
+    tube.time.value = t;
+
+    // ----- Sun glare, hidden when Earth is in the way -----
+    glare.position.copy(sim.sun).multiplyScalar(170).add(camera.position);
+    const m = at.copy(earth.group.position).sub(camera.position), along = m.dot(sim.sun), miss = Math.sqrt(Math.max(0, m.lengthSq() - along * along)) / R;
+    const seen = along < 0 ? 1 : smoothstep(miss, 0.985, 1.03);
+    glare.material.opacity = seen;
+    glare.scale.setScalar(150 * (0.4 + seen * 0.6));
+    renderer.render(scene, camera);
+  }
+
+  // ----- pointer -----
+  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+  const pick = (e: PointerEvent) => {
+    const b = canvas.getBoundingClientRect();
+    ray.setFromCamera(ptr.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), camera);
+    return (ray.intersectObjects(cards.map((c) => c.face))[0]?.object.userData.i ?? -1) as number;
+  };
+  const hover = (i: number) => {
+    if (i === hovered) return;
+    if (hovered >= 0 && hovered !== held) setReveal(hovered, false);
+    if (hovered >= 0 && hovered === held && !opts.cards[held].video) setReveal(held, false);
+    hovered = i;
+    if (i >= 0) setReveal(i, true);
+    canvas.style.cursor = i >= 0 ? "pointer" : "";
+  };
+  let drag: { x: number; deck: number; moved: boolean } | null = null;
+  canvas.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, deck: s.deck, moved: false }; });
+  addEventListener("pointermove", (e) => {
+    if (drag && (Math.abs(e.clientX - drag.x) > 7 || drag.moved)) {
+      drag.moved = true;
+      if (wanted < 0 && !busy) s.deck = drag.deck - (e.clientX - drag.x) / (view.w * (view.tall ? 0.16 : 0.075));
+    }
+    if (e.pointerType !== "mouse") return;
+    s.mx = (e.clientX / innerWidth) * 2 - 1;
+    s.my = -((e.clientY / innerHeight) * 2 - 1);
+    hover(e.target === canvas && !drag?.moved && fly < 0.2 ? pick(e) : -1);
+  });
+  const drop = (e: PointerEvent, cancelled = false) => {
+    if (!drag) return;
+    const { moved } = drag;
+    drag = null;
+    if (moved || cancelled) { if (wanted < 0) s.deck = Math.round(s.deck); return settle(); }
+    if (e.target !== canvas || fly > 0.2) return;
+    const i = pick(e);
+    if (i >= 0 && i === held && !busy) opts.onOpen(i);
+    else api.grab(i === held ? -1 : i);
+  };
+  addEventListener("pointerup", (e) => drop(e));
+  addEventListener("pointercancel", (e) => drop(e, true));
+
+  /** Reduced motion: jump straight to the end of whatever was asked for. */
+  function settle() {
+    if (!opts.still) return;
+    if (wanted >= 0) s.deck = wanted;
+    held = wanted;
+    asideTo = held >= 0 ? 1 : 0;
+    draw(0, 400);
+  }
+  const api = {
+    state: s,
+    get stats() { return { worst, limit: arm.stats.limit, held, busy, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; },
+    grab(i: number) {
+      if (i === wanted) return;
+      wanted = i;
+      opts.onPick(i);
+      if (opts.still) settle();
+      else work();
+    },
+    /** Arrows: move the deck along, or swap the held card for its neighbour. */
+    step(by: number) {
+      if (wanted >= 0) return api.grab(wrap(wanted + by));
+      s.deck = Math.round(s.deck) + by;
+      settle();
+    },
+    redraw: settle,
+  };
+  resize();
+  place(0, 400);
+  new ResizeObserver(() => { resize(); settle(); }).observe(canvas);
+  if (opts.still) settle();
+  else renderer.setAnimationLoop((t) => { if (s.running) draw(t / 1000); });
+  return api;
+}
