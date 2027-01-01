@@ -20,15 +20,18 @@ export interface Role {
 export const roles: Role[] = [
   {
     company: "Humatics",
-    role: "", // TODO(Jake): job title, dates and a highlight or two
-    when: "",
-    short: "",
-    points: [],
+    role: "Robotics Engineer",
+    when: "Since April 2026",
+    short: "Robots that hand off parts while moving",
+    points: [
+      "Built the IMTS 2026 demo, in which a mobile manipulator hands a box to a second robot while both are moving.",
+      "Built an in-motion bolt-torquing robot cell in under a month.",
+    ],
   },
   {
     company: "MIT Lincoln Laboratory",
     role: "Electrical Engineer",
-    when: "From 2025",
+    when: "September 2025 to April 2026",
     short: "Integration tests for space hardware",
     points: ["Designed and ran system integration tests for level 1 space hardware."],
   },
