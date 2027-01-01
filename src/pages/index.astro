@@ -49,6 +49,7 @@ const employers = ["SpaceX", "MIT Lincoln Laboratory", "Humatics"];
     </div>
   </header>
 
+  <div class="page">
   <main>
     <section id="projects">
       <div class="grid">
@@ -89,6 +90,7 @@ const employers = ["SpaceX", "MIT Lincoln Laboratory", "Humatics"];
       <p><a href={profile.linkedin}>LinkedIn</a><a href={profile.github}>GitHub</a></p>
     </section>
   </main>
+  </div>
 </Layout>
 
 <script>
@@ -97,8 +99,10 @@ const employers = ["SpaceX", "MIT Lincoln Laboratory", "Humatics"];
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const root = document.documentElement;
   const canvas = document.querySelector<HTMLCanvasElement>("#space")!;
-  const flight = document.querySelector<HTMLElement>(".flight")!;
   const main = document.querySelector<HTMLElement>("main")!;
+  const page = document.querySelector<HTMLElement>(".page")!;
+  /** Where a section sits when the page is docked, whether or not it is now. */
+  const topOf = (el: HTMLElement) => page.offsetTop + (el.id === "projects" ? 0 : el.offsetTop - parseFloat(getComputedStyle(root).getPropertyValue("--top")) - 30);
   const details = [...document.querySelectorAll<HTMLElement>(".picked article")];
   const back = document.querySelector<HTMLButtonElement>(".back")!;
 
@@ -107,9 +111,14 @@ const employers = ["SpaceX", "MIT Lincoln Laboratory", "Humatics"];
     const id = (e.target as Element).closest<HTMLAnchorElement>('a[href^="#"]')?.hash;
     if (!id) return;
     e.preventDefault();
-    const top = id === "#projects" ? flight.offsetHeight - innerHeight : document.querySelector(id)!.getBoundingClientRect().top + scrollY - parseFloat(getComputedStyle(root).getPropertyValue("--top")) - 30;
+    const top = id === "#top" ? 0 : topOf(document.querySelector<HTMLElement>(id)!);
     scrollTo({ top, behavior: still ? "auto" : "smooth" });
     history.replaceState(null, "", id);
+  });
+
+  // Tabbing into the page from the landing view brings it on screen.
+  main.addEventListener("focusin", (e) => {
+    if (main.classList.contains("pinned") && scrollY < page.offsetTop) scrollTo({ top: topOf((e.target as Element).closest("section")!) });
   });
 
   import("../lib/scene")
@@ -121,20 +130,16 @@ const employers = ["SpaceX", "MIT Lincoln Laboratory", "Humatics"];
         still,
         screen() {
           const css = getComputedStyle(root), px = (k: string) => parseFloat(css.getPropertyValue(k));
-          const left = main.offsetLeft, top = px("--top"), h = canvas.clientHeight;
-          return { left, top, width: main.offsetWidth, height: h - top - px("--bottom") };
+          const left = page.offsetLeft, top = px("--top"), h = canvas.clientHeight;
+          return { left, top, width: page.offsetWidth, height: h - top - px("--bottom") };
         },
-        layout() {
-          const o = main.getBoundingClientRect(), top = parseFloat(getComputedStyle(root).getPropertyValue("--top"));
-          const at = (el: Element) => { const b = el.getBoundingClientRect(); return { x: b.left - o.left, y: b.top - o.top - top, w: b.width, h: b.height }; };
-          return {
-            pictures: [...main.querySelectorAll(".tile .media")].map(at),
-            words: [...main.querySelectorAll("#projects h2, #projects h3")].map((el) => {
-              const css = getComputedStyle(el);
-              return { text: el.textContent!, ...at(el), font: `${css.fontWeight} ${css.fontSize} Archivo`, color: css.color };
-            }),
-          };
+        // On the way in the page is pinned and laid on the glass in perspective. Once docked it sits in the normal flow.
+        onPage(transform) {
+          page.style.height = transform ? `${main.offsetHeight}px` : "";
+          main.classList.toggle("pinned", !!transform);
+          main.style.transform = transform ?? "";
         },
+        scrolled: () => Math.max(0, scrollY - page.offsetTop),
         onOpen: (i) => details[i].querySelector("a")!.click(),
         onPick(i) {
           details.forEach((d, k) => (d.hidden = k !== i));
@@ -151,7 +156,7 @@ const employers = ["SpaceX", "MIT Lincoln Laboratory", "Humatics"];
         else if (e.key === "Escape") scene.grab(-1);
       });
       const track = () => {
-        const raw = Math.min(1, Math.max(0, scrollY / (flight.offsetHeight - innerHeight)));
+        const raw = Math.min(1, Math.max(0, scrollY / page.offsetTop));
         scene.state.scroll = still ? Math.round(raw) : raw;
         scene.state.running = !document.hidden;
         root.style.setProperty("--hud", String(Math.max(0, 1 - raw * 6)));

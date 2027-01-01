@@ -8,8 +8,10 @@ import { wear } from "./surfaces";
 const { lerp } = THREE.MathUtils;
 /** Drawn a little larger than a real Panda. The solver works in the arm's own metres. */
 const SCALE = 1.15;
-/** The base faces up and out from the satellite's end plate. */
-const AXIS = new THREE.Vector3(1, 1, 0).normalize();
+/** The whole arm pivots on a hinge at the satellite's end plate: this far up, in radians, waiting and presenting. */
+const WAITING = THREE.MathUtils.degToRad(55), PRESENTING = THREE.MathUtils.degToRad(70);
+/** From the hinge to the arm's base. */
+const NECK = 0.075;
 /**
  * Home posture: ready above the deck with the elbow high. Found by running every card move from
  * thousands of postures and keeping the one that stays furthest from singularities and joint limits.
@@ -50,16 +52,34 @@ export function createArm() {
   const blackBoth = black.clone();
   blackBoth.side = THREE.DoubleSide;
 
-  const root = new THREE.Group(), side = Z.clone();
-  root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, AXIS.clone().cross(side), AXIS));
+  const root = new THREE.Group(), hinge = new THREE.Vector3(), turnBasis = new THREE.Matrix4(), axis = new THREE.Vector3(), side = new THREE.Vector3();
+  let lean = -1;
+  /** Swing the hinge. The solver works from the arm's base, so it makes up for the movement by itself. */
+  function pivot(angle: number) {
+    if (angle === lean) return;
+    lean = angle;
+    axis.set(Math.cos(angle), Math.sin(angle), 0);
+    root.quaternion.setFromRotationMatrix(turnBasis.makeBasis(Z, side.crossVectors(axis, Z), axis));
+    root.position.copy(hinge).addScaledVector(axis, NECK);
+  }
   root.scale.setScalar(SCALE);
 
   const links = Array.from({ length: 8 }, () => { const g = new THREE.Group(); g.matrixAutoUpdate = false; root.add(g); return g; });
   const rest = forward([0, 0, 0, -1, 0, 1, 0]).map((m) => new THREE.Matrix4().set(...(m as Parameters<THREE.Matrix4["set"]>)));
-  // Base: a bolted flange, then the first motor.
-  add(root, along(turned([[0, 0], [0.088, 0], [0.088, 0.012], [0.085, 0.015], [0.066, 0.015], [0.066, 0.032], [0.06, 0.04], [0.06, 0.1], [0, 0.1]]), Z), alloy);
-  add(root, along(bolts(16, 0.077, 0.015, 0.0045), Z), steel);
-  add(root, along(turned([[0.0625, 0.052], [0.0625, 0.088]]), Z), paint);
+  // Base: the hinge's motor, a neck, a bolted flange, then the first motor.
+  const base = new THREE.Group(), motor = new THREE.Group(), low = -NECK / SCALE;
+  root.add(base);
+  base.add(motor);
+  motor.position.z = low;
+  motor.rotation.y = Math.PI / 2;
+  housing(motor, 0.041, 0.1, false);
+  add(motor, along(turned([[0.0425, -0.03], [0.0425, 0.03]]), Z), paint);
+  add(base, along(turned([[0.03, low + 0.02], [0.036, -0.03], [0.05, -0.016], [0.07, -0.013], [0.07, 0]]), Z), alloy);
+  for (let i = 0; i < 4; i++) { const g = add(base, new THREE.BoxGeometry(0.03, 0.006, 0.026), alloy); g.position.set(Math.cos((i * Math.PI) / 2) * 0.045, Math.sin((i * Math.PI) / 2) * 0.045, -0.025); g.rotation.z = (i * Math.PI) / 2; }
+  add(base, along(turned([[0, 0], [0.07, 0], [0.07, 0.01], [0.068, 0.012], [0.06, 0.012], [0.06, 0.1], [0, 0.1]]), Z), alloy);
+  add(base, along(bolts(14, 0.0645, 0.012, 0.0036), Z), steel);
+  add(base, along(turned([[0.0625, 0.048], [0.0625, 0.088]]), Z), paint);
+  bake(base);
 
   const fingers: { f: THREE.Group; s: number }[] = [];
   links.forEach((link, i) => {
@@ -103,8 +123,8 @@ export function createArm() {
       add(link, new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 16).rotateX(Math.PI / 2), lamp, v(0.04, 0, -0.084)).castShadow = false;
       return;
     }
-    const hinge = Math.abs(dir.z) < 0.5; // As opposed to a joint that rolls along the boom.
-    housing(link, r * 1.12, hinge ? r * 2.3 : r * 1.25, hinge);
+    const bends = Math.abs(dir.z) < 0.5; // As opposed to a joint that rolls along the boom.
+    housing(link, r * 1.12, bends ? r * 2.3 : r * 1.25, bends);
   });
 
   fingers.forEach(({ f }) => bake(f));
@@ -116,6 +136,7 @@ export function createArm() {
 
   /** Ask the solver to bring the tool to `p`, pointing along the z axis of `rot`. Returns the miss distance. */
   function reach(p: THREE.Vector3, rot: THREE.Quaternion, grip: number, steps = 6) {
+    pivot(lerp(WAITING, PRESENTING, THREE.MathUtils.smoothstep(p.z, 0.18, 0.56)));
     for (const { f, s } of fingers) f.position.y = s * lerp(0.036, 0.0118, grip);
     root.updateMatrix();
     local.copy(p).applyMatrix4(toArm.copy(root.matrix).invert());
@@ -129,5 +150,11 @@ export function createArm() {
     stats.manipulability = manipulability(q);
     return stats.error;
   }
-  return { root, reach, lamp, stats, get joints() { return q; } };
+  return {
+    root, reach,
+    /** Move the hinge to a new place on the satellite. */
+    attach(at: THREE.Vector3) { hinge.copy(at); lean = -1; },
+    get lean() { return lean; },
+    lamp, stats, get joints() { return q; },
+  };
 }

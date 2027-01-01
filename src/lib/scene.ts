@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { createArm } from "./arm";
 import { createEarth, createStars, glowTexture } from "./earth";
-import { bolts, along } from "./parts";
+import { bake } from "./bake";
 import { APOTHEM, createSatellite, FACE } from "./satellite";
 import { ALTITUDE, createSim } from "./sim";
 
@@ -13,8 +13,10 @@ interface Options {
   still: boolean;
   /** Where the page sits inside the monitor, in CSS pixels. */
   screen(): { left: number; top: number; width: number; height: number };
-  /** Where the page's pictures and headings are, measured from the top left of the glass. */
-  layout(): { pictures: { x: number; y: number; w: number; h: number }[]; words: { text: string; x: number; y: number; font: string; color: string }[] };
+  /** How to lay the page on the screen, as a CSS transform of its top left corner. Null once it can scroll by itself. */
+  onPage(transform: string | null): void;
+  /** How far the page has scrolled past the top of the screen, in CSS pixels. */
+  scrolled(): number;
   /** The card the arm is holding or fetching, or -1. */
   onPick(i: number): void;
   onOpen(i: number): void;
@@ -194,13 +196,13 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   monitor.position.copy(seat);
   monitor.rotation.x = SWING;
   scene.add(monitor);
-  const tube = { page: { value: null as THREE.Texture | null }, open: { value: 0 }, power: { value: 0 }, time: { value: 0 }, px: { value: new THREE.Vector2(1, 1) }, sun: { value: sim.sun } };
+  const tube = { power: { value: 0 }, time: { value: 0 }, px: { value: new THREE.Vector2(1, 1) }, sun: { value: sim.sun } };
   const screenMat = new THREE.ShaderMaterial({
     uniforms: tube, toneMapped: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor,
     vertexShader: `varying vec2 vUv; varying vec3 vN,vX,vY,vV; void main(){ vUv=uv; mat3 m=mat3(modelMatrix); vN=m*vec3(0.,0.,1.); vX=m*vec3(1.,0.,0.); vY=m*vec3(0.,1.,0.); vec4 w=modelMatrix*vec4(position,1.); vV=cameraPosition-w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    // While we approach it shows a picture of the page. Docked, the picture clears and the real page
-    // shows through; the grain, scanlines and glass are drawn over both in the same way.
-    fragmentShader: `uniform sampler2D page; uniform float open,power,time; uniform vec2 px; uniform vec3 sun; varying vec2 vUv; varying vec3 vN,vX,vY,vV;
+    // The glass never draws the page. It is a clear hole, and the real page lies behind it in perspective the
+    // whole way in. Only the switching-on flash, grain, scanlines and reflections are drawn here.
+    fragmentShader: `uniform float power,time; uniform vec2 px; uniform vec3 sun; varying vec2 vUv; varying vec3 vN,vX,vY,vV;
       float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
       void main(){
         vec2 k=vUv-.5, r=abs(k)*px-px*.5+26.; float d=length(max(r,0.))+min(max(r.x,r.y),0.)-26.;
@@ -208,8 +210,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
         // Switching on: a bright line runs across, then opens up into the picture.
         float wide=smoothstep(0.,.28,power), tall=smoothstep(.24,.62,power), warm=smoothstep(.5,1.,power);
         float lit=step(abs(k.x),wide*.5)*step(abs(k.y),.003+tall*.5)*step(.001,power);
-        vec3 pic=linearToOutputTexel(vec4(texture2D(page,vUv).rgb,1.)).rgb;
-        pic=mix(vec3(.82,.93,1.),pic,warm*.55+tall*.45)*lit;
+        float show=lit*(warm*.55+tall*.45);
         // Grain at about 24 frames a second, scanlines, and a soft band that rolls slowly down.
         float frame=floor(time*24.), n=hash(floor(gl_FragCoord.xy)+mod(frame,97.)*vec2(17.,31.))+hash(floor(gl_FragCoord.xy/2.)+mod(frame,89.)*vec2(23.,11.))-1.;
         float line=.5+.5*sin(vUv.y*px.y*2.0944), roll=smoothstep(.0,.12,abs(fract(vUv.y+time*.07)-.5));
@@ -218,31 +219,14 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
         vec3 N=normalize(normalize(vN)+normalize(vX)*k.x*.5+normalize(vY)*k.y*.5), V=normalize(vV);
         float h=max(dot(N,normalize(normalize(sun)+V)),0.), off=1.-.8*lit;
         vec3 shine=vec3(.75,.88,1.)*(pow(h,50.)*.3*off+pow(1.-max(dot(N,V),0.),3.)*.22*off+.02);
-        float clear=open*step(.999,power);
-        vec3 c=pic*(1.-clear)*(1.-dark)+shine+vec3(.8,.95,1.)*glow;
-        gl_FragColor=mix(vec4(0.,0.,0.,1.),vec4(c,1.-clear*(1.-dark)),inside);
+        vec3 c=vec3(.82,.93,1.)*(lit-show)*(1.-dark)+shine+vec3(.8,.95,1.)*glow;
+        gl_FragColor=mix(vec4(0.,0.,0.,1.),vec4(c,1.-show*(1.-dark)),inside);
       }`,
   });
 
-  /** A drawing of the page for the distant screen, so you can see where scrolling leads. */
-  function drawPage(w: number, h: number) {
-    const c = document.createElement("canvas"), k = Math.min(2, 1400 / Math.max(w, h));
-    c.width = Math.round(w * k);
-    c.height = Math.round(h * k);
-    const g = c.getContext("2d")!, { pictures, words } = opts.layout();
-    g.scale(k, k);
-    g.fillStyle = "#0a1624";
-    g.fillRect(0, 0, w, h);
-    pictures.forEach((b, i) => { if (images[i]) g.drawImage(images[i].image as HTMLImageElement, b.x, b.y, b.w, b.h); });
-    g.textBaseline = "top";
-    for (const t of words) { g.font = t.font; g.fillStyle = t.color; g.fillText(t.text, t.x, t.y); }
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    return t;
-  }
-
-  let view = { w: 1, h: 1, back: 3.55, lookX: 0, lookY: 0, tall: false }, dock = { distance: 0.3, x: 0, y: 0 }, built = 0;
+  /** Whether the page is scrolling by itself. Null when it has to be laid out again. */
+  let live: boolean | null = null;
+  let view = { w: 1, h: 1, back: 3.55, lookX: 0, lookY: 0, tall: false }, dock = { distance: 0.3, x: 0, y: 0 }, built = 0, glassAt = { left: 0, top: 0, unit: 1, w: 1, h: 1 };
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight, aspect = w / h;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(1.5e6 / (w * h))));
@@ -252,16 +236,18 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     view = { w, h, tall, back: tall ? 3.55 * clamp(0.72 / aspect, 1, 1.62) : 3.55 * Math.max(1, 1.62 / aspect), lookX: tall ? 0.42 : 0, lookY: tall ? 0.16 : 0.1 };
     // Size the monitor to the window, and find the camera position that lines its glass up with the page.
     const r = opts.screen(), SH = Math.min(FACE - 0.034, (0.37 * r.height) / r.width), SW = (SH * r.width) / r.height, unit = SH / r.height;
+    live = null;
+    glassAt = { left: r.left, top: r.top, unit, w: SW, h: SH };
     dock = { distance: (h / 2) * unit / Math.tan(THREE.MathUtils.degToRad(DOCK_FOV / 2)), x: (w / 2 - r.left - r.width / 2) * unit, y: (r.top + r.height / 2 - h / 2) * unit };
-    for (const o of [...monitor.children] as THREE.Mesh[]) { monitor.remove(o); o.geometry.dispose(); }
+    monitor.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    monitor.clear();
     // The body is only a little wider than the glass, so that space shows at both sides once docked.
     const length = clamp(SW + 0.018, 0.3, 0.39);
     if (Math.abs(length - built) > 0.002) {
       built = length;
-      mount.set(length / 2 + 0.075, 0.1, 0);
+      mount.set(length / 2 + 0.058, 0.05, 0);
       sat.build(length, mount);
-      arm.root.position.copy(mount);
-      arm.root.updateMatrixWorld(true);
+      arm.attach(mount);
     }
     const rad = 26 * unit, FW = Math.min(length - 0.004, SW + 0.05), FH = FACE - 0.013;
     const ring = rounded(FW, FH, 0.006);
@@ -272,12 +258,10 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     screen.renderOrder = 50;
     frame.castShadow = frame.receiveShadow = true;
     monitor.add(frame, screen);
-    const nx = Math.round(FW / 0.045);
-    for (let i = 0; i < nx; i++) for (const e of [-1, 1]) {
-      const b = new THREE.Mesh(along(bolts(1, 0, 0, 0.0017), Z), sat.steel);
-      b.position.set(-FW / 2 + (FW * (i + 0.5)) / nx, e * (FH / 2 - 0.0045), 0.0006);
-      monitor.add(b);
-    }
+    const fixings = new THREE.Group(), nx = Math.max(3, Math.round(FW / 0.045));
+    for (let i = 0; i < nx; i++) for (const e of [-1, 1]) sat.fasten(fixings, 0.0029, -FW / 2 + (FW * (i + 0.5)) / nx, e * (FH / 2 - 0.0052), 0.0002, i * 2.1 + e);
+    bake(fixings);
+    monitor.add(fixings);
     // On a narrow screen the glass is a small window in a wide face.
     if (length - FW > 0.03) for (const e of [-1, 1]) {
       const w = (length - FW) / 2 - 0.006, m = new THREE.Mesh(new THREE.BoxGeometry(w, FH, 0.006), sat.alloy);
@@ -286,8 +270,6 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
       monitor.add(m);
     }
     tube.px.value.set(r.width, r.height);
-    tube.page.value?.dispose();
-    tube.page.value = drawPage(r.width, r.height);
   }
 
   // ----- where things go -----
@@ -427,7 +409,6 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     // The screen switches on as we come near, and off again as we leave.
     const on = fly > 0.56 ? 1 : 0;
     tube.power.value = opts.still ? on : clamp(tube.power.value + (on ? dt / 0.85 : -dt / 0.3), 0, 1);
-    tube.open.value = smoothstep(fly, 0.9, 1);
     tube.time.value = t;
 
     // ----- Sun glare, hidden when Earth is in the way -----
@@ -437,6 +418,25 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     glare.material.opacity = seen;
     glare.scale.setScalar(150 * (0.4 + seen * 0.6));
     renderer.render(scene, camera);
+    layPage();
+  }
+
+  const lens = new THREE.Matrix4(), local = new THREE.Matrix4(), css = new THREE.Matrix4();
+  /** Put the real page on the glass, seen from where the camera is, in the same frame that the glass is drawn. */
+  function layPage() {
+    if (fly >= 1) { if (!live) opts.onPage(null); live = true; return; }
+    if (live === false && !tube.power.value) return;
+    live = false;
+    const { left, top, unit, w, h } = glassAt;
+    // Page pixels to the glass, to the camera's view, to window pixels.
+    local.set(unit, 0, 0, -w / 2, 0, -unit, 0, h / 2 + (top + opts.scrolled()) * unit, 0, 0, 1, 0, 0, 0, 0, 1);
+    lens.set(view.w / 2, 0, 0, view.w / 2 - left, 0, -view.h / 2, 0, view.h / 2, 0, 0, 1, 0, 0, 0, 0, 1);
+    css.copy(lens).multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse).multiply(monitor.matrixWorld).multiply(local);
+    const m = css.elements, k = 1 / m[15];
+    for (let i = 0; i < 16; i++) m[i] *= k;
+    m[2] = m[6] = m[8] = m[9] = m[11] = m[14] = 0; // Flatten depth: the page is a plain sheet.
+    m[10] = 1;
+    opts.onPage(`matrix3d(${m.map((x) => +x.toPrecision(9)).join(",")})`);
   }
 
   // ----- pointer -----
@@ -492,7 +492,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   }
   const api = {
     state: s,
-    get stats() { return { worst, limit: arm.stats.limit, manipulability: arm.stats.manipulability, joints: arm.joints, held, busy, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; },
+    get stats() { return { worst, limit: arm.stats.limit, manipulability: arm.stats.manipulability, lean: arm.lean, fly, joints: arm.joints, held, busy, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; },
     grab(i: number) {
       if (i === wanted) return;
       wanted = i;

@@ -17,8 +17,8 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .top { position: fixed; z-index: 10; inset: 0 0 auto; display: flex; justify-content: flex-end; gap: clamp(18px, 2.4vw, 34px); padding: 5px max(var(--side), var(--gutter)); font-weight: 560; font-size: 16px; }
 .top a { padding: 6px 0; text-shadow: 0 1px 8px #000; }
 .top a:hover { color: var(--hot); }
-.docked .top { padding-block: 2px; gap: 6px; }
-.docked .top a { padding: 5px 13px; border-radius: 18px; background: #010207e0; }
+.away .top { padding-block: 2px; gap: 6px; }
+.away .top a { padding: 5px 13px; border-radius: 18px; background: #010207e0; }
 
 /* ---------- landing ---------- */
 .flight { height: calc(100svh + 190vh); }
@@ -55,7 +55,9 @@ h1 { font-size: clamp(50px, min(5.9vw, 13vh), 108px); line-height: .9; font-weig
 @keyframes nudge { 50% { transform: translateY(4px); } }
 
 /* ---------- the page on the monitor ---------- */
-main { position: relative; z-index: 1; margin: -100svh var(--side) 0; padding: calc(var(--top) + 22px) clamp(20px, 3vw, 54px) calc(var(--bottom) + 60px); background: #0a1624; }
+.page { position: relative; z-index: 1; margin: -100svh var(--side) 0; }
+main { position: relative; padding: calc(var(--top) + 22px) clamp(20px, 3vw, 54px) calc(var(--bottom) + 60px); background: #0a1624; }
+.pinned { position: fixed; top: 0; left: var(--side); right: var(--side); transform-origin: 0 0; will-change: transform; }
 section { padding-bottom: clamp(60px, 11vh, 120px); }
 main h2 { font-size: 25px; font-weight: 720; line-height: 1.1; margin-bottom: 12px; }
 .grid { max-width: max(900px, calc((100svh - 440px) * 2.667 + 66px)); margin: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 22px; }
@@ -79,7 +81,7 @@ main a:hover h3, .mail:hover, #contact p a:hover { color: var(--hot); }
 .flat #space, .flat .deck { display: none; }
 .flat .flight { height: 100svh; background: radial-gradient(90% 90% at 78% 60%, #2b6fc4 0, #0b2a55 36%, #010207 64%); }
 .flat .hud { position: absolute; }
-.flat main { margin-top: 0; }
+.flat .page { margin-top: 0; }
 
 @media (max-width: 900px), (max-aspect-ratio: 95/100) {
   :root { --side: 18px; --top: 62px; --bottom: 40px; }

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { bake } from "./bake";
-import { along, bolts, turned } from "./parts";
+import { along, bolts, screw, turned } from "./parts";
 import { foilNormals, mirrorTiles, solarCells, wear } from "./surfaces";
 
 /** Distance from the octagon's centre to a face, and the height of a face. */
@@ -58,10 +58,25 @@ export function createSatellite() {
     for (let i = 0; i < nx; i++) for (const s of [-1, 1]) add(face, new THREE.CylinderGeometry(0.0034, 0.0034, 0.002, 14).rotateX(Math.PI / 2), alloy, x - w / 2 + (w * (i + 0.5)) / nx, s * (h / 2 - 0.009), 0.0045);
   };
 
+  const mark = new THREE.MeshStandardMaterial({ color: "#c8611c", roughness: 0.7 });
+  const socket = new THREE.MeshStandardMaterial({ color: "#08090b", roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  const brushed = new THREE.MeshStandardMaterial({ color: "#aeb2b8", roughness: 0.5, roughnessMap: rough, metalness: 1 });
+  /** A detailed screw, for the places the camera comes close to. */
+  function fasten(parent: THREE.Object3D, size: number, x: number, y: number, z: number, turn: number, tip = 0) {
+    const g = new THREE.Group(), s = screw(turn);
+    g.position.set(x, y, z);
+    g.rotation.x = tip;
+    g.scale.set(size, size, size * 0.8);
+    parent.add(g);
+    add(g, s.metal, brushed);
+    add(g, s.socket, socket);
+    add(g, s.mark, mark);
+  }
+
   const body = new THREE.Group(), wing = new THREE.Group();
   group.add(body, wing);
 
-  /** Build the body `length` long, with the arm's flange at `mount`. */
+  /** Build the body `length` long, with the arm's hinge at `mount`. */
   function build(length: number, mount: THREE.Vector3) {
     body.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     body.clear();
@@ -82,7 +97,7 @@ export function createSatellite() {
       body.add(o);
       for (const s of [-1, 1]) add(o, box(length, 0.012, 0.004, 0.001), alloy, 0, s * 0.0058, -0.0035).rotation.x = -s * (Math.PI / 8);
       const n = Math.round(length / 0.034);
-      for (let k = 0; k < n; k++) for (const s of [-1, 1]) add(o, new THREE.CylinderGeometry(0.0018, 0.0018, 0.002, 6).rotateX(Math.PI / 2 - s * (Math.PI / 8)), steel, -L + (length * (k + 0.5)) / n, s * 0.0072, -0.0012);
+      for (let k = 0; k < n; k++) for (const s of [-1, 1]) if (i < 2) fasten(o, 0.0019, -L + (length * (k + 0.5)) / n, s * 0.0068, -0.0012, k * 1.3 + s, -s * (Math.PI / 8)); else add(o, new THREE.CylinderGeometry(0.0018, 0.0018, 0.002, 6).rotateX(Math.PI / 2 - s * (Math.PI / 8)), steel, -L + (length * (k + 0.5)) / n, s * 0.0072, -0.0012);
     }
 
     // ----- faces -----
@@ -127,18 +142,27 @@ export function createSatellite() {
       add(body, box(0.03, 0.036, 0.036), blackFoil, -L - 0.012, s * 0.17, 0.1);
       for (const d of [v(-1, 0, 0), v(0, s, 0), v(0, 0, 1)]) add(body, along(turned([[0.004, 0], [0.0035, 0.008], [0.0085, 0.022]], 20), d), dark, -L - 0.012 + d.x * 0.015, s * 0.17 + d.y * 0.018, 0.1 + d.z * 0.018);
     }
-    // Right: a gusseted bracket that carries the arm's flange at 45 degrees.
-    const n = v(1, 1, 0).normalize(), t = v(1, -1, 0).normalize(), P = (a: number, d: number) => mount.clone().addScaledVector(t, a).addScaledVector(n, d);
-    const hi = P(-0.1, -0.014), lo = P(0.1, -0.014), shape = new THREE.Shape([new THREE.Vector2(L, hi.y), new THREE.Vector2(Math.max(L, hi.x), hi.y), new THREE.Vector2(lo.x, lo.y), new THREE.Vector2(L, lo.y - 0.1)]);
-    const hole = new THREE.Path();
-    hole.absarc(L + (lo.x - L) * 0.36, lo.y + 0.018, 0.026, 0, Math.PI * 2, true);
-    shape.holes.push(hole);
-    for (const z of [-0.07, 0.062]) add(body, new THREE.ExtrudeGeometry(shape, { depth: 0.008, bevelEnabled: false }), alloy, 0, 0, z);
-    const deck = add(body, box(0.205, 0.014, 0.205), alloy, ...P(0, -0.0075).toArray());
-    deck.quaternion.setFromUnitVectors(Y, n);
-    const foot = (lo.y - 0.1 + hi.y) / 2;
-    add(body, box(0.008, hi.y - lo.y + 0.12, 0.18), alloy, L + 0.005, foot);
-    for (const z of [-0.082, 0.082]) for (let k = 0; k < 5; k++) add(body, along(bolts(1, 0, 0, 0.0034), X), steel, L + 0.009, foot + (k - 2) * 0.055, z);
+    // Right: a bolted ring and two lugs that carry the arm's hinge.
+    add(body, along(turned([[0, 0.003], [0.104, 0.003], [0.104, 0.011], [0.101, 0.014], [0.088, 0.014], [0.086, 0.02], [0, 0.02]]), X), alloy, L, mount.y);
+    add(body, along(bolts(18, 0.096, 0.014, 0.0036), X), steel, L, mount.y);
+    const reachOut = mount.x - L, lug = new THREE.Shape();
+    lug.moveTo(0.016, -0.066);
+    lug.lineTo(0.03, -0.062);
+    lug.absarc(reachOut, 0, 0.044, -Math.PI / 2, Math.PI / 2, false);
+    lug.lineTo(0.03, 0.062);
+    lug.lineTo(0.016, 0.066);
+    for (const s of [-1, 1]) {
+      add(body, new THREE.ExtrudeGeometry(lug, { depth: 0.011, bevelEnabled: true, bevelSize: 0.0015, bevelThickness: 0.0015, bevelSegments: 2, curveSegments: 32 }), alloy, L, mount.y, s * 0.067 - 0.0055);
+      // Bearing cover over the hinge pin.
+      const cap = new THREE.Group();
+      cap.position.set(mount.x, mount.y, s * 0.074);
+      if (s < 0) cap.rotation.y = Math.PI;
+      body.add(cap);
+      add(cap, along(turned([[0.036, 0], [0.036, 0.006], [0.033, 0.009], [0.021, 0.009], [0.02, 0.005], [0.013, 0.005], [0.012, 0.012], [0, 0.012]]), Z), dark);
+      add(cap, along(bolts(8, 0.027, 0.009, 0.0026), Z), steel);
+    }
+    // A slack cable loop, so the hinge can move.
+    for (const k of [-1, 1]) add(body, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([v(L + 0.016, mount.y - 0.05, k * 0.008), v(L + 0.05, mount.y - 0.07, k * 0.008), v(L + 0.085, mount.y - 0.045, k * 0.008), v(mount.x + 0.035, mount.y - 0.012, k * 0.006)]), 30, 0.0038, 10), cable);
     bake(body);
   }
 
@@ -169,5 +193,5 @@ export function createSatellite() {
     angle += (want - angle) * ease;
     wing.rotation.y = angle;
   }
-  return { group, build, track, alloy, dark, steel };
+  return { group, build, track, fasten, alloy, dark };
 }
