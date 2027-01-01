@@ -133,7 +133,8 @@ export function createArm() {
   let q = [...HOME];
   const secondary = homingTask(HOME), goal = new THREE.Matrix4(), toArm = new THREE.Matrix4(), turn = new THREE.Quaternion(), local = new THREE.Vector3(), ONE = v(1, 1, 1);
   /** What the solver did in the latest frame. `time` is a running average, in milliseconds. */
-  const stats = { error: 0, limit: 9, manipulability: 0, steps: 0, time: 0 };
+  let single = true;
+  const stats = { error: 0, limit: 9, manipulability: 0, steps: 0, time: 0, tool: [0, 0, 0] };
 
   /** Ask the solver to bring the tool to `p`, pointing along the z axis of `rot`. Returns the miss distance. */
   function reach(p: THREE.Vector3, rot: THREE.Quaternion, grip: number, steps = 6) {
@@ -147,10 +148,13 @@ export function createArm() {
     const took = performance.now() - began;
     q = answer.q;
     stats.steps = answer.steps;
-    if (steps <= 50) stats.time += (took - stats.time) * (stats.time ? 0.03 : 1);
+    // A long solve, as for reduced motion, stands by itself; the short ones of every frame are averaged.
+    stats.time += (took - stats.time) * (steps > 50 || single ? 1 : 0.03);
+    single = steps > 50;
     const T = forward(q);
     links.forEach((l, i) => { l.matrix.set(...(T[i] as Parameters<THREE.Matrix4["set"]>)); l.matrixWorldNeedsUpdate = true; });
     stats.error = Math.hypot(T[7][3] - target[3], T[7][7] - target[7], T[7][11] - target[11]) * SCALE;
+    stats.tool = [T[7][3], T[7][7], T[7][11]];
     stats.limit = Math.min(...q.map((a, i) => Math.min(a - LOWER[i], UPPER[i] - a)));
     stats.manipulability = manipulability(q);
     return stats.error;

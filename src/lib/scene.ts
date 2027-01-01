@@ -3,7 +3,7 @@ import { createArm } from "./arm";
 import { createEarth, createStars, glowTexture } from "./earth";
 import { bake } from "./bake";
 import { APOTHEM, createSatellite, FACE } from "./satellite";
-import { createReadout } from "./readout";
+import { createReadouts } from "./readout";
 import { ALTITUDE, createSim } from "./sim";
 
 export interface CardMedia { title: string; image: string; alt?: string; video?: string }
@@ -88,8 +88,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   const aim = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
 
   // ----- satellite and arm -----
-  const sat = createSatellite(), arm = createArm(), readout = createReadout(sim.sun);
-  sat.readout.add(readout.mesh);
+  const sat = createSatellite(), arm = createArm(), showReadings = createReadouts(sim.sun, sat.readouts, opts.still);
   scene.add(sat.group, arm.root);
 
   // ----- cards -----
@@ -104,7 +103,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   const slab = new THREE.ExtrudeGeometry(rounded(W, H, 0.026), { depth: 0.016, bevelEnabled: true, bevelSize: 0.005, bevelThickness: 0.005, bevelSegments: 3, curveSegments: 10 }).translate(0, 0, -0.022);
   const slabMat = new THREE.MeshPhysicalMaterial({ color: "#c8d2de", metalness: 0.95, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.1 });
   const glass = new THREE.PlaneGeometry(W, H);
-  await document.fonts.load("700 60px Archivo").catch(() => {});
+  await Promise.all([document.fonts.load("700 60px Archivo"), document.fonts.load("600 60px Roboto")]).catch(() => {});
   const spine = (title: string) => {
     const c = document.createElement("canvas");
     c.width = 144;
@@ -399,7 +398,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
 
     if (fly < 0.97) {
       place(dt, steps);
-      readout.update(t, { joints: arm.joints, home: arm.home, error: arm.stats.error / arm.root.scale.x, time: arm.stats.time });
+      showReadings(t, { joints: arm.joints, home: arm.home, tool: arm.stats.tool, error: arm.stats.error / arm.root.scale.x, time: arm.stats.time });
     }
 
     // ----- camera: over the satellite, then down and round to the screen and in -----

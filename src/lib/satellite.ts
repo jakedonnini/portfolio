@@ -7,9 +7,10 @@ import { foilNormals, mirrorTiles, solarCells, wear } from "./surfaces";
 /** Distance from the octagon's centre to a face, and the height of a face. */
 export const APOTHEM = 0.24, FACE = 2 * APOTHEM * Math.tan(Math.PI / 8);
 const RIM = APOTHEM / Math.cos(Math.PI / 8);
-/** The smaller module on the left, and the readout on its front. */
-const MODULE = { length: 0.38, apothem: 0.21, gap: 0.055 };
-export const READOUT = { w: 0.34, h: 0.42 };
+/** The smaller module on the left. The sides that the camera gets to see each carry a screen, set into the face. */
+const MODULE = { length: 0.38, apothem: 0.225, gap: 0.055 };
+const SCREENS = [7, 0, 1, 2]; // Upper, front, lower, underneath.
+export const READOUT = { w: 0.35, h: 0.15 };
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -76,8 +77,8 @@ export function createSatellite() {
     add(g, s.mark, mark);
   }
 
-  const body = new THREE.Group(), wing = new THREE.Group(), readout = new THREE.Group();
-  group.add(body, wing, readout);
+  const body = new THREE.Group(), wing = new THREE.Group(), readouts = SCREENS.map(() => new THREE.Group());
+  group.add(body, wing, ...readouts);
 
   /** An eight-sided frame lying along x. Returns its faces, starting with the front one and going down and round. */
   function shell(cx: number, length: number, apothem: number, close: boolean) {
@@ -150,13 +151,20 @@ export function createSatellite() {
       rod(body, v(-L - 0.008, Math.cos(a) * 0.118, Math.sin(a) * 0.118), v(right + 0.008, Math.cos(b) * 0.118, Math.sin(b) * 0.118), 0.0045, dark);
     }
     const small = shell(cx, M.length, M.apothem, false), face = 2 * M.apothem * Math.tan(Math.PI / 8) - 0.014;
-    for (const [i, m] of [[1, silver], [2, silver], [3, gold], [4, blackFoil], [5, gold], [6, gold], [7, silver]] as [number, THREE.Material][]) taped(small[i], m, 0, M.length - 0.014, face, i + 23);
-    // The readout's housing stands on the front face: a deep box behind, a bolted frame around the glass.
-    const z = M.apothem, { w, h: tall } = READOUT, bezel = 0.013;
-    add(body, box(w - 0.02, tall - 0.03, 0.03, 0.004), dark, cx, 0, z + 0.004);
-    add(body, box(w + bezel * 2, tall + bezel * 2, 0.012, 0.004), dark, cx, 0, z + 0.02);
-    for (const sx of [-1, 0, 1]) for (const sy of [-1, 1]) fasten(body, 0.0024, cx + sx * (w / 2 - 0.004), sy * (tall / 2 + bezel / 2), z + 0.026, sx * 2 + sy);
-    readout.position.set(cx, 0, z + 0.0268);
+    for (const [i, m] of [[3, gold], [4, blackFoil], [5, gold], [6, gold]] as [number, THREE.Material][]) taped(small[i], m, 0, M.length - 0.014, face, i + 23);
+    // Each screen sits level with its face: a flat bolted frame between the corner strips, glass just inside it.
+    const { w, h: tall } = READOUT, FW = M.length - 0.005, FH = face - 0.0105, sheet = new THREE.Shape(), hole = new THREE.Path(), c = 0.007;
+    sheet.moveTo(-FW / 2, -FH / 2).lineTo(FW / 2, -FH / 2).lineTo(FW / 2, FH / 2).lineTo(-FW / 2, FH / 2).closePath();
+    hole.absarc(w / 2 - c, tall / 2 - c, c, 0, Math.PI / 2, false).absarc(c - w / 2, tall / 2 - c, c, Math.PI / 2, Math.PI, false);
+    hole.absarc(c - w / 2, c - tall / 2, c, Math.PI, Math.PI * 1.5, false).absarc(w / 2 - c, c - tall / 2, c, Math.PI * 1.5, Math.PI * 2, false);
+    sheet.holes.push(hole);
+    SCREENS.forEach((side, i) => {
+      const f = small[side], a = (side * Math.PI) / 4, deep = M.apothem - 0.0016;
+      add(f, new THREE.ExtrudeGeometry(sheet, { depth: 0.0028, bevelEnabled: true, bevelSize: 0.0006, bevelThickness: 0.0006, bevelSegments: 2, curveSegments: 10 }), dark, 0, 0, -0.0034);
+      for (const sx of [-1, 1]) for (const sy of [-1, 0, 1]) fasten(f, 0.0021, sx * (w / 2 + 0.0064), sy * (FH / 2 - 0.012), 0, side + sx * 2 + sy);
+      readouts[i].position.set(cx, -Math.sin(a) * deep, Math.cos(a) * deep);
+      readouts[i].rotation.x = a;
+    });
     // Far end: the main engine and two thruster pods.
     add(body, along(turned([[0.02, 0], [0.014, 0.018], [0.026, 0.045], [0.044, 0.085], [0.046, 0.085], [0.028, 0.045]]), v(-1, 0, 0)), dark, end);
     for (const s of [-1, 1]) {
@@ -216,7 +224,7 @@ export function createSatellite() {
   }
   return {
     group, build, track, fasten, alloy, dark,
-    /** Where the readout's glass goes. */
-    readout,
+    /** Where the glass of each readout goes: upper, front, lower, underneath. */
+    readouts,
   };
 }

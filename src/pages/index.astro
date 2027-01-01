@@ -10,7 +10,7 @@ const cards = sorted.map((p) => ({ title: p.title, image: media(p.image), video:
 const employers = ["SpaceX", "MIT Lincoln Laboratory", "Humatics"];
 ---
 
-<Layout fonts="family=Archivo:wdth,wght@75..125,400..800" theme="#010207">
+<Layout fonts="family=Archivo:wdth,wght@75..125,400..800&family=Roboto:wght@400..800" theme="#010207">
   <canvas id="space" aria-hidden="true" data-cards={JSON.stringify(cards)} data-day={asset("textures/earth-day.webp")} data-night={asset("textures/earth-night.webp")}></canvas>
 
   <nav class="top" aria-label="Main">
