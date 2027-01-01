@@ -1,115 +1,208 @@
 ---
 import Layout from "../layouts/Layout.astro";
-import Section from "../components/Section.astro";
-import Posts from "../components/reactive/Posts.svelte";
-import Tags from "../components/reactive/Tags.svelte";
-import CosmeticText from "../components/CosmeticText.astro";
-
-import { siteTitle, SiteDescription } from "../data/site.json";
-import { userProfessionalDescription } from "../data/user-professional.json";
-import { userIntroduction, userName } from "../data/user-personal.json";
-import userPicture from "../../public/user-picture.jpeg";
-import projects from "../data/github-projects.json";
-
-
-// Fetch GitHub last pushed dates at build time
-async function addGitHubDates(projects) {
-  const projectsWithDates = await Promise.all(
-    projects.map(async (p) => {
-      try {
-        const res = await fetch(`https://api.github.com/repos/${p.repo}`);
-        const data = await res.json();
-        return {
-          ...p,
-          date: data.pushed_at ? new Date(data.pushed_at) : new Date(), // fallback to now
-        };
-      } catch (err) {
-        console.warn(`Failed to fetch ${p.repo}:`, err);
-        return { ...p, date: new Date() };
-      }
-    })
-  );
-  return projectsWithDates;
-}
-
-const allPosts = await addGitHubDates(
-  projects.map((p) => ({
-    slug: p.slug,
-    title: p.title,
-    tags: p.tags,
-    icon: p.icon,
-    hover: p.hover,
-    repo: p.repo,
-  }))
-);
-
-// Tags for the hero filter
-const heroTags: Set<string> = new Set(
-  allPosts.flatMap((post) => post.tags),
-);
-
-const cosmeticTexts: { [section: string]: string } = {
-  header: "PROJECTS",
-  hero: "CLICK ON A TAG",
-  about: "ABOUT ME",
-};
-
-
+import ProjectMedia from "../components/ProjectMedia.astro";
+import { profile, roles, education, skills } from "../data/profile";
+import { projects, categories, media, asset, repoUrl } from "../data/projects";
+import "../styles/orbit.css";
 ---
 
-<Layout
-  siteTitle={siteTitle}
-  siteDescription={SiteDescription}
-  headerCosmeticText={cosmeticTexts.header}
->
-  <!-- HERO -->
-  <Section class="relative flex min-h-72 pl-4 bg-radial-[at_50%_10%] from-accent/10 to-transparent">
-    <div class="max-w-md m-auto flex flex-col gap-6">
-      <div class="mt-4 text-left">
-        <span class="text-xl leading-normal">
-          {userProfessionalDescription.split('|').map(line => (
-            <>
-              {line.trim()}
-              <br />
-            </>
-          ))}
-        </span>
+<Layout fonts="family=Archivo:wdth,wght@75..125,400..800" theme="#02050b">
+  <canvas id="sky" data-day={asset("textures/earth-day.webp")} data-night={asset("textures/earth-night.webp")} aria-hidden="true"></canvas>
+
+  <nav class="top" aria-label="Main">
+    <a href="#top" class="me">{profile.name}</a>
+    <a href="#projects">Projects</a>
+    <a href="#experience">Experience</a>
+    <a href="#contact">Contact</a>
+  </nav>
+
+  <header id="top" class="orbit" style={`--n:${projects.length}`}>
+    <div class="view">
+      <div class="who">
+        <div class="id">
+          <img src={media("jake.webp")} alt={profile.name} width="400" height="400" />
+          <p>{profile.title}</p>
+        </div>
+        <h1>Jake<br />Donnini</h1>
+        <p class="pitch">I build robots, and the electronics that fly to space.</p>
+        <ul class="jobs">
+          {roles.map((r) => <li><strong>{r.company}</strong>{r.short && <span>{r.short}</span>}</li>)}
+        </ul>
+        <p class="penn">Master's in robotics and bachelor's in electrical engineering from Penn, both summa cum laude.</p>
       </div>
-      <div class="mb-4 text-center">
-        <Tags client:load tags={heroTags} />
+
+      <div class="drum" role="group" aria-label="Featured projects">
+        {projects.map((p, i) => (
+          <a class="card" href={repoUrl(p)} target="_blank" rel="noopener" data-i={i}>
+            <span class="slab" aria-hidden="true" />
+            <span class="face">
+              <ProjectMedia project={p} eager={i < 3} />
+              <span class="text">
+                <span class="title">{p.title}</span>
+                <span class="blurb">{p.blurb}</span>
+              </span>
+              <span class="stat"><b>{p.stat[0]}</b> {p.stat[1]}</span>
+              <span class="glint" aria-hidden="true" />
+            </span>
+          </a>
+        ))}
+      </div>
+
+      <div class="rail" role="group" aria-label="Choose a project">
+        {projects.map((p, i) => <button type="button" data-i={i} aria-label={p.title}><i /></button>)}
       </div>
     </div>
-    <CosmeticText text={cosmeticTexts.hero} vertical />
-  </Section>
+  </header>
 
-  <!-- POSTS -->
-  <Section>
-    <Posts client:load allPosts={allPosts} />
-  </Section>
+  <main>
+    <section id="projects">
+      <h2>Every project</h2>
+      {categories.map((c) => (
+        <div class="group">
+          <div class="label"><h3>{c.name}</h3><p>{c.line}</p></div>
+          <div class="tiles">
+            {projects.filter((p) => p.category === c.name).map((p) => (
+              <a class="tile" href={repoUrl(p)} target="_blank" rel="noopener">
+                <ProjectMedia project={p} />
+                <h4>{p.title}</h4>
+                <p>{p.blurb}</p>
+                <p class="tags">{p.tags.join(", ")}</p>
+              </a>
+            ))}
+          </div>
+        </div>
+      ))}
+    </section>
 
-  <!-- ABOUT -->
-  <Section class="relative flex min-h-96 bg-radial-[at_50%_90%] from-accent/10 to-transparent">
-    <span class="absolute"><CosmeticText text={cosmeticTexts.about} vertical /></span>
-    <div class="flex flex-col gap-16 max-w-3xl mx-auto px-8 pt-32 pb-16 md:flex-row md:p-16">
-      <div class="group/image aspect-square h-48 w-48 mx-auto my-auto rounded-interactive bg-accent md:mx-0">
-        <img
-          class="
-            h-48 w-48
-            scale-100 -rotate-0
-            overflow-clip object-cover rounded-interactive
-            group-hover/image:scale-110
-            group-hover/image:rotate-z-12
-            duration-200
-          "
-          src={userPicture.src}
-          alt={`${userName}'s profile picture.`}
-        />
-      </div>
+    <section id="experience">
+      <h2>Experience</h2>
+      <ol class="log">
+        {roles.map((r) => (
+          <li>
+            <div><h3>{r.company}</h3>{r.role && <p>{r.role}</p>}{r.when && <p class="when">{r.when}</p>}</div>
+            {r.points.length > 0 && <ul>{r.points.map((x) => <li>{x}</li>)}</ul>}
+          </li>
+        ))}
+        {education.map((e) => (
+          <li><div><h3>{e.degree}</h3><p>{e.school}</p></div><ul><li>{e.honor}</li></ul></li>
+        ))}
+      </ol>
+      <dl class="kit">
+        {skills.map((s) => <div><dt>{s.group}</dt><dd>{s.items.join(", ")}</dd></div>)}
+      </dl>
+    </section>
+  </main>
 
-      <div class="my-auto text-pretty">
-        <h1 class="text-xl">Hi.</h1>
-        <p>{userIntroduction}</p>
-      </div>
-    </div>
-  </Section>
+  <footer id="contact">
+    <h2>Back on the ground.<br />Let's build something.</h2>
+    <a class="mail" href={`mailto:${profile.email}`}>{profile.email}</a>
+    <p><a href={profile.linkedin}>LinkedIn</a><a href={profile.github}>GitHub</a></p>
+  </footer>
 </Layout>
+
+<script>
+  import { reveal, revealOnHover } from "../lib/reveal";
+
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const touch = !matchMedia("(hover: hover)").matches;
+  const orbit = document.querySelector<HTMLElement>(".orbit")!;
+  const drum = document.querySelector<HTMLElement>(".drum")!;
+  const cards = [...drum.querySelectorAll<HTMLAnchorElement>(".card")];
+  const ticks = [...document.querySelectorAll<HTMLButtonElement>(".rail button")];
+  const last = cards.length - 1;
+  const STEP = 31; // degrees between cards on the drum
+
+  let radius = 0, pos = 0, front = -1, mx = 0, my = 0, tx = 0, ty = 0;
+  let scene: { progress: number; mx: number; my: number; running: boolean; redraw(): void } | undefined;
+
+  const span = () => orbit.offsetHeight - innerHeight;
+  const through = () => Math.min(1, Math.max(0, scrollY / span()));
+  /** Scroll position to card number, resting for a moment on each card. */
+  function target() {
+    const raw = through() * last, i = Math.floor(raw), f = raw - i;
+    const t = Math.min(1, Math.max(0, (f - 0.22) / 0.56));
+    return i + t * t * (3 - 2 * t);
+  }
+  const goTo = (i: number) => scrollTo({ top: (i / last) * span(), behavior: still ? "auto" : "smooth" });
+
+  function measure() {
+    radius = (cards[0].offsetHeight * 1.06) / (2 * Math.tan((STEP / 2) * (Math.PI / 180)));
+  }
+
+  function layout() {
+    cards.forEach((c, i) => {
+      // The drum is endless: the last card sits just above the first.
+      const d = ((i - pos + cards.length * 1.5) % cards.length) - cards.length / 2, a = d * STEP, near = Math.max(0, 1 - Math.abs(d));
+      const shown = Math.abs(d) < 2.6;
+      c.style.visibility = shown ? "visible" : "hidden";
+      if (!shown) return;
+      c.style.transform = `translateZ(${-radius}px) rotateX(${-a}deg) translateZ(${radius}px) rotateX(${ty * -7 * near}deg) rotateY(${tx * 10 * near - 7}deg)`;
+      // On phones your name sits above the drum, so cards fade as they roll up towards it.
+      c.style.opacity = innerWidth <= 860 ? String(Math.min(1, Math.max(0, 1 + d * 1.7))) : "1";
+      c.style.zIndex = String(10 - Math.round(Math.abs(d) * 2));
+      c.style.setProperty("--dim", String(Math.min(0.78, Math.abs(d) * 0.5)));
+      // The reflection slides across the glass as the card turns or the pointer moves.
+      c.style.setProperty("--gx", `${50 + tx * 55}%`);
+      c.style.setProperty("--gy", `${30 + d * 95 + ty * 45}%`);
+    });
+    const now = Math.round(pos);
+    if (now === front) return;
+    if (touch && !still) {
+      if (cards[front]) reveal(cards[front], false);
+      reveal(cards[now], true);
+    }
+    front = now;
+    cards.forEach((c, i) => { c.tabIndex = i === now ? 0 : -1; c.classList.toggle("front", i === now); });
+    ticks.forEach((t, i) => t.setAttribute("aria-current", String(i === now)));
+  }
+
+  function frame() {
+    pos += (target() - pos) * 0.11;
+    tx += (mx - tx) * 0.08;
+    ty += (my - ty) * 0.08;
+    if (scrollY < orbit.offsetHeight) layout();
+    requestAnimationFrame(frame);
+  }
+
+  function onScroll() {
+    document.body.classList.toggle("past", scrollY > orbit.offsetHeight - innerHeight / 2);
+    if (scene) {
+      scene.progress = through();
+      scene.running = scrollY < orbit.offsetHeight && !document.hidden;
+    }
+    if (still) { pos = Math.round(target()); layout(); scene?.redraw(); }
+  }
+
+  cards.forEach((c, i) => {
+    c.addEventListener("click", (e) => { if (i !== front) { e.preventDefault(); goTo(i); } });
+    if (!touch) {
+      c.addEventListener("pointerenter", () => reveal(c, true));
+      c.addEventListener("pointerleave", () => reveal(c, false));
+    }
+  });
+  ticks.forEach((t, i) => t.addEventListener("click", () => goTo(i)));
+  addEventListener("keydown", (e) => {
+    if (scrollY > span() || !["ArrowRight", "ArrowLeft"].includes(e.key)) return;
+    goTo(Math.min(last, Math.max(0, front + (e.key === "ArrowRight" ? 1 : -1))));
+  });
+  if (!touch && !still) addEventListener("pointermove", (e) => {
+    mx = (e.clientX / innerWidth) * 2 - 1;
+    my = (e.clientY / innerHeight) * 2 - 1;
+    if (scene) { scene.mx = mx; scene.my = -my; }
+  });
+  addEventListener("resize", () => { measure(); layout(); });
+  addEventListener("scroll", onScroll, { passive: true });
+  document.addEventListener("visibilitychange", onScroll);
+
+  measure();
+  pos = Math.round(target());
+  layout();
+  if (!still) frame();
+  revealOnHover(document.querySelectorAll(".tile"));
+
+  const canvas = document.querySelector<HTMLCanvasElement>("#sky")!;
+  import("../lib/orbit-scene")
+    .then((m) => m.orbitScene(canvas, { day: canvas.dataset.day!, night: canvas.dataset.night! }, still))
+    .then((s) => { scene = s; onScroll(); canvas.classList.add("ready"); })
+    .catch((err) => console.warn("3D background unavailable:", err)); // The CSS sky stays in place.
+</script>
