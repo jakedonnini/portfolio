@@ -30,9 +30,9 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .who { isolation: isolate; left: var(--gutter); top: 50%; transform: translateY(-50%); width: min(34vw, 460px); display: grid; gap: clamp(8px, 1.6vh, 16px);
   /* --sx follows the scene's Sun and --mx the pointer, both from -1 to 1. */
   --sx: .4; --mx: 0; --shine: calc(50% + var(--sx) * 38% + var(--mx) * 9%); }
-/* The portrait fades out into the name below it. */
-.face { --w: min(54vh, 31vw); position: relative; width: var(--w); height: calc(var(--w) * .68); margin: 0 0 calc(var(--w) * -.15) calc(var(--w) * -.17); overflow: hidden; mask: linear-gradient(#000 52%, transparent 97%); }
-.face img { position: absolute; width: 100%; max-width: none; height: auto; top: -8%; filter: saturate(.85) contrast(1.05); }
+/* The portrait, cropped to head and shoulders. */
+.face { --w: clamp(120px, 25vh, 230px); width: var(--w); height: var(--w); margin-bottom: 6px; overflow: hidden; border-radius: 14px; border: 1.5px solid #ffffffb3; }
+.face img { width: 148%; max-width: none; height: auto; margin: -9% 0 0 -38%; }
 h1 { position: relative; font-size: clamp(50px, min(5.9vw, 13vh), 108px); line-height: .9; font-weight: 760; font-stretch: 125%; letter-spacing: -.035em; padding-bottom: .06em; color: transparent; -webkit-background-clip: text; background-clip: text;
   background-image: linear-gradient(100deg, #9db0c3 calc(var(--shine) - 62%), #c3d1de calc(var(--shine) - 26%), #fff calc(var(--shine) - 6%), #fff3e2 var(--shine), #ffd0a6 calc(var(--shine) + 7%), #a9bacb calc(var(--shine) + 24%), #64788e calc(var(--shine) + 64%)); }
 .pitch { font-size: clamp(19px, 1.65vw, 25px); line-height: 1.3; max-width: 14.5em; text-wrap: balance; color: #d3e0ec; }
@@ -49,13 +49,13 @@ h1 { position: relative; font-size: clamp(50px, min(5.9vw, 13vh), 108px); line-h
 .deck .back { padding: 0 18px; }
 .deck button[hidden] { display: none; }
 .picked { left: 60%; right: var(--gutter); top: 72.5%; text-shadow: 0 0 14px #000, 0 0 4px #000; }
-.picked article { display: grid; gap: 4px 20px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; animation: in .5s .9s both cubic-bezier(.2, .8, .2, 1); }
+.picked article { display: grid; gap: 4px 20px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; animation: in .4s .6s both cubic-bezier(.2, .8, .2, 1); }
 .picked article[hidden] { display: none; }
 @keyframes in { from { opacity: 0; transform: translateY(12px); } }
 .picked h2 { font-size: clamp(21px, 1.8vw, 32px); line-height: 1.05; font-weight: 740; }
 .picked p { grid-column: 1; }
-.picked a { grid-area: 1 / 2 / 3; background: var(--hot); color: #200a00; font-weight: 700; text-shadow: none; padding: 11px 20px; border-radius: 24px; }
-.picked a:hover { background: #ffa176; }
+.picked a { grid-area: 1 / 2 / 3; font-weight: 640; padding: 10px 20px; border-radius: 24px; border: 1.5px solid #ffffff8c; transition: background .2s, color .2s, border-color .2s; }
+.picked a:is(:hover, :focus-visible) { background: var(--ink); border-color: var(--ink); color: #0a1624; text-shadow: none; }
 .down { left: 50%; bottom: 26px; translate: -50% 0; display: flex; gap: 10px; align-items: center; font-weight: 640; padding: 11px 16px 11px 22px; border-radius: 30px; color: var(--ink); border: 1.5px solid #ffffff6b; text-shadow: 0 0 8px #010207, 0 0 3px #010207; transition: background .2s, color .2s, border-color .2s; }
 .down:focus-visible { background: var(--ink); color: #0a1624; text-shadow: none; }
 @media (hover: hover) { .down:hover { background: var(--ink); border-color: var(--ink); color: #0a1624; text-shadow: none; }
@@ -102,7 +102,7 @@ main a:hover h3, .mail:hover, #contact p a:hover { color: var(--hot); }
   .hud::before { inset: 0 0 60%; background: linear-gradient(#010207f0 62%, transparent); }
   .top { padding-inline: 20px; justify-content: space-between; }
   .who { left: 20px; right: 20px; top: 62px; width: auto; transform: none; gap: 6px; }
-  .face { --w: clamp(190px, 50vw, 330px); position: absolute; right: -26px; top: -12px; margin: 0; z-index: -1; }
+  .face { --w: clamp(92px, 25vw, 180px); position: absolute; right: 0; top: 4px; margin: 0; }
   h1 { font-size: clamp(42px, 12.5vw, 84px); }
   .pitch { font-size: 18px; max-width: 12em; }
   .jobs { font-size: 15.5px; max-width: none; gap: 1px; }

@@ -326,18 +326,18 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     while (held !== wanted) {
       if (held >= 0) {
         asideTo = 0;
-        await go([clear()], front, 1.35);
+        await go([clear()], front, 0.9);
         held = -1;
-        await go([], waiting, 0.3);
+        await go([], waiting, 0.2);
         continue;
       }
       const i = wanted;
       await deckReady(i);
       if (i !== wanted) continue;
-      await go([], front, 0.45);
+      await go([], front, 0.3);
       held = i;
       asideTo = 1;
-      await go([clear()], shown, 1.5);
+      await go([clear()], shown, 1);
     }
     busy = false;
     if (last) { over = pick(last); reveal(); } // The card may have arrived under a resting pointer.
@@ -358,8 +358,8 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
 
   function place(dt: number, steps = 6) {
     const k = (r: number) => (opts.still ? 1 : 1 - Math.exp(-r * dt));
-    pos += (s.deck - pos) * k(7);
-    aside += (asideTo - aside) * k(4);
+    pos += (s.deck - pos) * k(10.5);
+    aside += (asideTo - aside) * k(6);
     if (move) {
       move.t = Math.min(1, move.t + dt / move.time);
       const e = move.t * move.t * move.t * (move.t * (move.t * 6 - 15) + 10);
