@@ -3,6 +3,7 @@ import { createArm } from "./arm";
 import { createEarth, createStars, glowTexture } from "./earth";
 import { bake } from "./bake";
 import { APOTHEM, createSatellite, FACE } from "./satellite";
+import { createReadout } from "./readout";
 import { ALTITUDE, createSim } from "./sim";
 
 export interface CardMedia { title: string; image: string; alt?: string; video?: string }
@@ -87,7 +88,8 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   const aim = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
 
   // ----- satellite and arm -----
-  const sat = createSatellite(), arm = createArm();
+  const sat = createSatellite(), arm = createArm(), readout = createReadout(sim.sun);
+  sat.readout.add(readout.mesh);
   scene.add(sat.group, arm.root);
 
   // ----- cards -----
@@ -273,6 +275,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   }
 
   // ----- where things go -----
+  let clock = 0;
   const s = { mx: 0, my: 0, scroll: 0, running: true, deck: 0, /** Seconds to add to the orbit clock. */ skip: 0 };
   let mx = 0, my = 0, fly = 0, pos = 0, aside = 0, asideTo = 0, hovered = -1, held = -1, wanted = -1, busy = false, grip = 0;
   const wrap = (x: number) => ((x % n) + n) % n;
@@ -286,13 +289,15 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     out.back = 0;
     return out;
   }
+  /** The arm hovers very slightly while it waits. */
+  const drift = (rate: number, phase: number) => (opts.still ? 0 : Math.sin(clock * rate + phase));
   const pose = (): Pose => ({ p: new THREE.Vector3(), yaw: 0, back: 0 });
   // The arm always works to the front slot's resting place, even while the deck is still sliding back to it.
   const front = () => slot(0, pose(), 0);
   const shown = (out = pose()) => { out.p.set((view.tall ? 0.5 : 0.76) + mx * 0.03, 0.13 + my * 0.02, 0.58); out.yaw = mx * 0.16; out.back = 0; return out; };
   /** Slid clear of its neighbours, towards us along its own plane. */
   const clear = () => { const o = front(); o.p.x -= edgeX * 0.62; o.p.z -= edgeZ * 0.62; o.p.y += 0.06; o.yaw *= 0.9; return o; };
-  const waiting = () => { const o = front(); o.back = 0.13; o.p.y += my * 0.05; o.p.z += mx * 0.03; return o; };
+  const waiting = () => { const o = front(); o.back = 0.13 + drift(0.8, 0) * 0.014; o.p.y += my * 0.05; o.p.z += mx * 0.03 + drift(0.55, 2) * 0.02; o.p.x += drift(0.43, 4) * 0.014; return o; };
 
   const now = waiting();
   let move: { keys: Pose[]; end: () => Pose; t: number; time: number; done: () => void } | null = null;
@@ -335,7 +340,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   };
 
   const tool = new THREE.Vector3(), rot = new THREE.Quaternion(), spot = pose(), at = new THREE.Vector3(), look = new THREE.Vector3(), cold = new THREE.Color("#ffb26b"), ok = new THREE.Color("#7dffb0");
-  let clock = 0, worst = 0; // worst: the solver's largest recent miss, in metres
+  let worst = 0; // worst: the solver's largest recent miss, in metres
 
   function place(dt: number, steps = 6) {
     const k = (r: number) => (opts.still ? 1 : 1 - Math.exp(-r * dt));
@@ -392,7 +397,10 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     fill.intensity = lerp(1.7, 0.45, dayside);
     sat.track(sim.sun, k(1.5));
 
-    if (fly < 0.97) place(dt, steps);
+    if (fly < 0.97) {
+      place(dt, steps);
+      readout.update(t, { joints: arm.joints, home: arm.home, error: arm.stats.error / arm.root.scale.x, time: arm.stats.time });
+    }
 
     // ----- camera: over the satellite, then down and round to the screen and in -----
     const e = smoothstep(fly, 0.02, 0.97), turn = smoothstep(fly, 0, 0.8), zoom = e * e * (3 - 2 * e);
@@ -492,7 +500,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   }
   const api = {
     state: s,
-    get stats() { return { worst, limit: arm.stats.limit, manipulability: arm.stats.manipulability, lean: arm.lean, fly, joints: arm.joints, held, busy, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; },
+    get stats() { return { worst, limit: arm.stats.limit, manipulability: arm.stats.manipulability, lean: arm.lean, steps: arm.stats.steps, time: arm.stats.time, error: arm.stats.error, fly, joints: arm.joints, held, busy, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; },
     grab(i: number) {
       if (i === wanted) return;
       wanted = i;

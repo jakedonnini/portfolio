@@ -132,7 +132,8 @@ export function createArm() {
 
   let q = [...HOME];
   const secondary = homingTask(HOME), goal = new THREE.Matrix4(), toArm = new THREE.Matrix4(), turn = new THREE.Quaternion(), local = new THREE.Vector3(), ONE = v(1, 1, 1);
-  const stats = { error: 0, limit: 9, manipulability: 0 };
+  /** What the solver did in the latest frame. `time` is a running average, in milliseconds. */
+  const stats = { error: 0, limit: 9, manipulability: 0, steps: 0, time: 0 };
 
   /** Ask the solver to bring the tool to `p`, pointing along the z axis of `rot`. Returns the miss distance. */
   function reach(p: THREE.Vector3, rot: THREE.Quaternion, grip: number, steps = 6) {
@@ -142,7 +143,11 @@ export function createArm() {
     local.copy(p).applyMatrix4(toArm.copy(root.matrix).invert());
     goal.compose(local, turn.copy(root.quaternion).invert().multiply(rot), ONE);
     const target = goal.clone().transpose().elements as unknown as Mat4; // three.js is column-major, the solver row-major.
-    q = inverse(target, q, { alpha: steps > 50 ? 0.2 : 0.5, maxSteps: steps, damping: 0.02, secondary }).q;
+    const began = performance.now(), answer = inverse(target, q, { alpha: steps > 50 ? 0.2 : 0.5, maxSteps: steps, damping: 0.02, secondary });
+    const took = performance.now() - began;
+    q = answer.q;
+    stats.steps = answer.steps;
+    if (steps <= 50) stats.time += (took - stats.time) * (stats.time ? 0.03 : 1);
     const T = forward(q);
     links.forEach((l, i) => { l.matrix.set(...(T[i] as Parameters<THREE.Matrix4["set"]>)); l.matrixWorldNeedsUpdate = true; });
     stats.error = Math.hypot(T[7][3] - target[3], T[7][7] - target[7], T[7][11] - target[11]) * SCALE;
@@ -154,6 +159,7 @@ export function createArm() {
     root, reach,
     /** Move the hinge to a new place on the satellite. */
     attach(at: THREE.Vector3) { hinge.copy(at); lean = -1; },
+    home: HOME,
     get lean() { return lean; },
     lamp, stats, get joints() { return q; },
   };

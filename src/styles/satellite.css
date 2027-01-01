@@ -29,7 +29,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .hud::before { content: ""; position: absolute; inset: 0 58% 0 0; background: linear-gradient(90deg, #010207cc 30%, #01020780 65%, transparent); }
 .who { left: var(--gutter); top: 50%; transform: translateY(-50%); width: min(34vw, 460px); display: grid; gap: clamp(12px, 2.2vh, 22px); }
 h1 { font-size: clamp(50px, min(5.9vw, 13vh), 108px); line-height: .9; font-weight: 760; font-stretch: 125%; letter-spacing: -.035em; }
-.pitch { font-size: clamp(19px, 1.65vw, 25px); line-height: 1.3; max-width: 17em; }
+.pitch { font-size: clamp(19px, 1.65vw, 25px); line-height: 1.3; max-width: 14.5em; }
 .jobs { display: grid; gap: 2px; font-weight: 680; font-size: clamp(16px, 1.2vw, 19px); }
 .who img { width: clamp(96px, 17vh, 168px); height: auto; border-radius: 14px; }
 .deck { right: var(--gutter); bottom: 26px; display: flex; gap: 12px; align-items: center; }

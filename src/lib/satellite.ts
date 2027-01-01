@@ -7,6 +7,9 @@ import { foilNormals, mirrorTiles, solarCells, wear } from "./surfaces";
 /** Distance from the octagon's centre to a face, and the height of a face. */
 export const APOTHEM = 0.24, FACE = 2 * APOTHEM * Math.tan(Math.PI / 8);
 const RIM = APOTHEM / Math.cos(Math.PI / 8);
+/** The smaller module on the left, and the readout on its front. */
+const MODULE = { length: 0.38, apothem: 0.21, gap: 0.055 };
+export const READOUT = { w: 0.34, h: 0.42 };
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -73,32 +76,39 @@ export function createSatellite() {
     add(g, s.mark, mark);
   }
 
-  const body = new THREE.Group(), wing = new THREE.Group();
-  group.add(body, wing);
+  const body = new THREE.Group(), wing = new THREE.Group(), readout = new THREE.Group();
+  group.add(body, wing, readout);
+
+  /** An eight-sided frame lying along x. Returns its faces, starting with the front one and going down and round. */
+  function shell(cx: number, length: number, apothem: number, close: boolean) {
+    const rim = apothem / Math.cos(Math.PI / 8), L = length / 2;
+    add(body, new THREE.CylinderGeometry(rim - 0.004, rim - 0.004, length - 0.006, 8, 1).rotateY(Math.PI / 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 2), dark, cx);
+    for (const s of [-1, 1]) add(body, new THREE.CylinderGeometry(rim - 0.006, rim - 0.006, 0.008, 8).rotateY(Math.PI / 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 2), alloy, cx + s * (L - 0.001));
+    // Corner longerons, with a row of fasteners down each side.
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 + Math.PI / 8, o = new THREE.Group();
+      o.rotation.x = a;
+      o.position.set(cx, -Math.sin(a) * rim, Math.cos(a) * rim);
+      body.add(o);
+      for (const s of [-1, 1]) add(o, box(length, 0.012, 0.004, 0.001), alloy, 0, s * 0.0058, -0.0035).rotation.x = -s * (Math.PI / 8);
+      const n = Math.round(length / 0.034);
+      for (let k = 0; k < n; k++) for (const s of [-1, 1]) if (close && i < 2) fasten(o, 0.0019, -L + (length * (k + 0.5)) / n, s * 0.0068, -0.0012, k * 1.3 + s, -s * (Math.PI / 8)); else add(o, new THREE.CylinderGeometry(0.0018, 0.0018, 0.002, 6).rotateX(Math.PI / 2 - s * (Math.PI / 8)), steel, -L + (length * (k + 0.5)) / n, s * 0.0072, -0.0012);
+    }
+    return Array.from({ length: 8 }, (_, i) => {
+      const f = new THREE.Group(), a = (i * Math.PI) / 4;
+      f.rotation.x = a;
+      f.position.set(cx, -Math.sin(a) * apothem, Math.cos(a) * apothem);
+      body.add(f);
+      return f;
+    });
+  }
 
   /** Build the body `length` long, with the arm's hinge at `mount`. */
   function build(length: number, mount: THREE.Vector3) {
     body.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     body.clear();
     const L = length / 2, h = FACE - 0.014;
-    add(body, new THREE.CylinderGeometry(RIM - 0.004, RIM - 0.004, length - 0.006, 8, 1).rotateY(Math.PI / 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 2), dark);
-    const faces = Array.from({ length: 8 }, (_, i) => {
-      const f = new THREE.Group(), a = (i * Math.PI) / 4;
-      f.rotation.x = a;
-      f.position.set(0, -Math.sin(a) * APOTHEM, Math.cos(a) * APOTHEM);
-      body.add(f);
-      return f;
-    });
-    // Corner longerons, with a row of fasteners down each side.
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4 + Math.PI / 8, o = new THREE.Group();
-      o.rotation.x = a;
-      o.position.set(0, -Math.sin(a) * RIM, Math.cos(a) * RIM);
-      body.add(o);
-      for (const s of [-1, 1]) add(o, box(length, 0.012, 0.004, 0.001), alloy, 0, s * 0.0058, -0.0035).rotation.x = -s * (Math.PI / 8);
-      const n = Math.round(length / 0.034);
-      for (let k = 0; k < n; k++) for (const s of [-1, 1]) if (i < 2) fasten(o, 0.0019, -L + (length * (k + 0.5)) / n, s * 0.0068, -0.0012, k * 1.3 + s, -s * (Math.PI / 8)); else add(o, new THREE.CylinderGeometry(0.0018, 0.0018, 0.002, 6).rotateX(Math.PI / 2 - s * (Math.PI / 8)), steel, -L + (length * (k + 0.5)) / n, s * 0.0072, -0.0012);
-    }
+    const faces = shell(0, length, APOTHEM, true);
 
     // ----- faces -----
     const [front, , under, , , , , upper] = faces;
@@ -131,16 +141,27 @@ export function createSatellite() {
     taped(under, silver, 0, length - 0.014, h, 8);
     for (const [i, m] of [[3, gold], [4, blackFoil], [5, gold], [6, gold]] as [number, THREE.Material][]) taped(faces[i], m, 0, length - 0.014, h, i + 11);
 
-    // ----- ends -----
-    const plate = () => new THREE.CylinderGeometry(RIM - 0.006, RIM - 0.006, 0.008, 8).rotateY(Math.PI / 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 2);
-    for (const s of [-1, 1]) add(body, plate(), alloy, s * (L - 0.001));
-    // Left: the ring that held it to the rocket, the main engine and two thruster pods.
-    add(body, along(turned([[0.15, 0], [0.15, 0.022], [0.158, 0.026], [0.158, 0.034], [0.14, 0.034], [0.14, 0]]), v(-1, 0, 0)), alloy, -L);
-    add(body, along(bolts(24, 0.154, 0, 0.003), v(-1, 0, 0)), steel, -L - 0.002);
-    add(body, along(turned([[0.02, 0], [0.014, 0.018], [0.03, 0.05], [0.052, 0.1], [0.054, 0.1], [0.032, 0.05]]), v(-1, 0, 0)), dark, -L);
+    // ----- the smaller module, joined by a short neck -----
+    const M = MODULE, right = -L - M.gap, cx = right - M.length / 2, end = right - M.length;
+    add(body, along(turned([[0, 0], [0.15, 0], [0.15, 0.008], [0.146, 0.011], [0.08, 0.011], [0.074, 0.018], [0.074, M.gap - 0.018], [0.08, M.gap - 0.011], [0.146, M.gap - 0.011], [0.15, M.gap - 0.008], [0.15, M.gap]]), v(-1, 0, 0)), alloy, -L);
+    add(body, along(bolts(20, 0.138, 0.011, 0.0032), v(-1, 0, 0)), steel, -L);
+    for (let i = 0; i < 6; i++) { // Struts cross the gap in pairs.
+      const a = ((i + (i % 2 ? 0.28 : -0.28)) / 6) * Math.PI * 2, b = ((i + (i % 2 ? -0.28 : 0.28)) / 6) * Math.PI * 2;
+      rod(body, v(-L - 0.008, Math.cos(a) * 0.118, Math.sin(a) * 0.118), v(right + 0.008, Math.cos(b) * 0.118, Math.sin(b) * 0.118), 0.0045, dark);
+    }
+    const small = shell(cx, M.length, M.apothem, false), face = 2 * M.apothem * Math.tan(Math.PI / 8) - 0.014;
+    for (const [i, m] of [[1, silver], [2, silver], [3, gold], [4, blackFoil], [5, gold], [6, gold], [7, silver]] as [number, THREE.Material][]) taped(small[i], m, 0, M.length - 0.014, face, i + 23);
+    // The readout's housing stands on the front face: a deep box behind, a bolted frame around the glass.
+    const z = M.apothem, { w, h: tall } = READOUT, bezel = 0.013;
+    add(body, box(w - 0.02, tall - 0.03, 0.03, 0.004), dark, cx, 0, z + 0.004);
+    add(body, box(w + bezel * 2, tall + bezel * 2, 0.012, 0.004), dark, cx, 0, z + 0.02);
+    for (const sx of [-1, 0, 1]) for (const sy of [-1, 1]) fasten(body, 0.0024, cx + sx * (w / 2 - 0.004), sy * (tall / 2 + bezel / 2), z + 0.026, sx * 2 + sy);
+    readout.position.set(cx, 0, z + 0.0268);
+    // Far end: the main engine and two thruster pods.
+    add(body, along(turned([[0.02, 0], [0.014, 0.018], [0.026, 0.045], [0.044, 0.085], [0.046, 0.085], [0.028, 0.045]]), v(-1, 0, 0)), dark, end);
     for (const s of [-1, 1]) {
-      add(body, box(0.03, 0.036, 0.036), blackFoil, -L - 0.012, s * 0.17, 0.1);
-      for (const d of [v(-1, 0, 0), v(0, s, 0), v(0, 0, 1)]) add(body, along(turned([[0.004, 0], [0.0035, 0.008], [0.0085, 0.022]], 20), d), dark, -L - 0.012 + d.x * 0.015, s * 0.17 + d.y * 0.018, 0.1 + d.z * 0.018);
+      add(body, box(0.026, 0.032, 0.032), blackFoil, end - 0.01, s * 0.13, 0.07);
+      for (const d of [v(-1, 0, 0), v(0, s, 0), v(0, 0, 1)]) add(body, along(turned([[0.004, 0], [0.0035, 0.007], [0.0078, 0.02]], 20), d), dark, end - 0.01 + d.x * 0.013, s * 0.13 + d.y * 0.016, 0.07 + d.z * 0.016);
     }
     // Right: a bolted ring and two lugs that carry the arm's hinge.
     add(body, along(turned([[0, 0.003], [0.104, 0.003], [0.104, 0.011], [0.101, 0.014], [0.088, 0.014], [0.086, 0.02], [0, 0.02]]), X), alloy, L, mount.y);
@@ -193,5 +214,9 @@ export function createSatellite() {
     angle += (want - angle) * ease;
     wing.rotation.y = angle;
   }
-  return { group, build, track, fasten, alloy, dark };
+  return {
+    group, build, track, fasten, alloy, dark,
+    /** Where the readout's glass goes. */
+    readout,
+  };
 }
