@@ -35,7 +35,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .face img { width: 148%; max-width: none; height: auto; margin: -9% 0 0 -38%; }
 h1 { position: relative; font-size: clamp(50px, min(5.9vw, 13vh), 108px); line-height: .9; font-weight: 760; font-stretch: 125%; letter-spacing: -.035em; padding-bottom: .06em; color: transparent; -webkit-background-clip: text; background-clip: text;
   background-image: linear-gradient(100deg, #9db0c3 calc(var(--shine) - 62%), #c3d1de calc(var(--shine) - 26%), #fff calc(var(--shine) - 6%), #fff3e2 var(--shine), #ffd0a6 calc(var(--shine) + 7%), #a9bacb calc(var(--shine) + 24%), #64788e calc(var(--shine) + 64%)); }
-.pitch { font-size: clamp(19px, 1.65vw, 25px); line-height: 1.3; max-width: 14.5em; text-wrap: balance; color: #d3e0ec; }
+.pitch { font-size: clamp(17.5px, 1.45vw, 23px); line-height: 1.32; max-width: 17em; text-wrap: balance; color: #d3e0ec; }
 .jobs { display: grid; gap: 4px; line-height: 1.35; font-weight: 500; font-size: clamp(16px, 1.2vw, 19px); max-width: 23vw; color: #c9d9e8; }
 .jobs span { text-wrap: balance; }
 .jobs b { color: #fff; }
@@ -104,7 +104,7 @@ main a:hover h3, .mail:hover, #contact p a:hover { color: var(--hot); }
   .who { left: 20px; right: 20px; top: 62px; width: auto; transform: none; gap: 6px; }
   .face { --w: clamp(92px, 25vw, 180px); position: absolute; right: 0; top: 4px; margin: 0; }
   h1 { font-size: clamp(42px, 12.5vw, 84px); }
-  .pitch { font-size: 18px; max-width: 12em; }
+  .pitch { font-size: 17px; max-width: 15em; }
   .jobs { font-size: 15.5px; max-width: none; gap: 1px; }
   .picked { left: 20px; right: 20px; top: auto; bottom: 150px; }
   .picked h2 { font-size: 23px; grid-column: 1 / -1; }

@@ -135,6 +135,10 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
         void main(){ vUv=uv; mat3 m=mat3(modelMatrix); vN=m*vec3(0.,0.,1.); vX=m*vec3(1.,0.,0.); vY=m*vec3(0.,1.,0.);
           vec4 w=modelMatrix*vec4(position,1.); vV=cameraPosition-w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
       fragmentShader: `uniform sampler2D map,next,spine; uniform float mixed,raw,light,sp,gloss; uniform vec3 sun; uniform vec2 size; varying vec2 vUv; varying vec3 vN,vX,vY,vV;
+        float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        // Position inside the nearest hexagon (xy) and which hexagon it is (zw).
+        vec4 hexagon(vec2 p){ const vec2 s=vec2(1.,1.7320508); vec4 c=floor(vec4(p,p-vec2(.5,1.))/s.xyxy)+.5; vec4 h=vec4(p-c.xy*s,p-(c.zw+.5)*s);
+          return dot(h.xy,h.xy)<dot(h.zw,h.zw) ? vec4(h.xy,c.xy) : vec4(h.zw,c.zw+.5); }
         void main(){
           vec2 p=vUv*size, q=abs(p-size*.5)-size*.5+.022; float d=length(max(q,0.))+min(max(q.x,q.y),0.)-.022;
           if(d>-.003) discard;
@@ -142,13 +146,26 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
           vec3 b=texture2D(next,iuv).rgb; if(raw>.5) b=pow(b,vec3(2.2)); // video frames arrive undecoded
           vec3 c=p.x<sp ? texture2D(spine,vec2(p.x/sp,vUv.y)).rgb : mix(texture2D(map,iuv).rgb,b,mixed);
           vec3 N=normalize(vN),V=normalize(vV),S=normalize(sun);
-          c*=light*(.6+.5*smoothstep(-.1,.9,dot(N,S)));
-          // The glass bulges slightly, so the Sun's reflection slides across it as the orbit turns.
-          vec2 k=vUv-.5; vec3 M=normalize(N+normalize(vX)*k.x*2.2+normalize(vY)*k.y*2.4);
-          float h=max(dot(M,normalize(S+V)),0.), up=smoothstep(-.05,.2,dot(N,S));
-          float streak=abs(dot(k,vec2(.8,.6))-dot(normalize(S+V)-N,normalize(vX))*.62);
-          c+=vec3(1.,.95,.86)*up*gloss*(pow(h,300.)*.9+pow(h,40.)*.22+exp(-streak*streak*900.)*.1);
-          c+=vec3(.5,.72,1.)*pow(1.-max(dot(N,V),0.),4.)*.3;
+          float up=smoothstep(-.05,.2,dot(N,S));
+          c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.08)*light*(.62+.46*smoothstep(-.1,.9,dot(N,S)));
+          // Cover glass pressed with microscopic hexagons. Each is a tiny lens with its own slight tilt, so sunlight
+          // breaks into fine points instead of one white haze. They fade out before they get too small to draw.
+          const float CELL=.0165; vec2 g=p/CELL; vec4 x=hexagon(g); vec2 a=abs(x.xy);
+          float edge=.5-max(a.x,dot(a,vec2(.5,.8660254))), w=max(fwidth(g.x),fwidth(g.y)), fine=1.-smoothstep(.22,.6,w);
+          float groove=(1.-smoothstep(.02,.05+w,edge))*fine;
+          vec2 tilt=x.xy*.16+(vec2(hash(x.zw),hash(x.zw+7.3))-.5)*.13;
+          // The sheet bulges slightly, so the Sun's reflection slides across it as the orbit turns.
+          vec2 k=vUv-.5; vec3 X=normalize(vX),Y=normalize(vY),H=normalize(S+V),M=normalize(N+X*k.x*2.2+Y*k.y*2.4), m=normalize(M+(X*tilt.x+Y*tilt.y)*fine);
+          float near=pow(max(dot(M,H),0.),26.), spark=pow(max(dot(m,H),0.),420.), core=pow(max(dot(M,H),0.),700.);
+          float band=exp(-pow(dot(k,vec2(.8,.6))-dot(H-N,X)*.62,2.)*260.);
+          float sheen=clamp(near+band*.5,0.,1.);
+          c*=1.-groove*gloss*(.1+.16*sheen);
+          c+=vec3(1.,.95,.87)*up*gloss*(p.x<sp?.4:1.)*(spark*.55+core*.5+groove*sheen*.1+sheen*.018);
+          // A thin coating tints the glass at shallow angles, like a camera lens.
+          float graze=1.-max(dot(N,V),0.);
+          vec3 film=.5+.5*cos(6.28318*(vec3(.0,.33,.62)+graze*1.5+k.y*.35+hash(x.zw)*.07*fine));
+          c+=film*vec3(.35,.6,1.)*graze*graze*(.05+.1*sheen*up)*(.4+.6*gloss);
+          c+=vec3(.5,.72,1.)*pow(graze,5.)*.22;
           gl_FragColor=vec4(c,1.);
           #include <colorspace_fragment>
         }`,
@@ -157,7 +174,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     face.userData.i = i;
     group.add(body, face);
     scene.add(group);
-    return { group, face, u, want: 0, ready: 0, lift: 0, lit: 1 };
+    return { group, face, u, want: 0, ready: 0, lift: 0, lit: 1, carried: false, slip: new THREE.Vector3(), slipYaw: 0, slipV: new THREE.Vector4() };
   });
 
   const seconds = new Map<number, { texture: THREE.Texture; video?: HTMLVideoElement }>();
@@ -328,7 +345,8 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
         asideTo = 0;
         await go([clear()], front, 0.45);
         held = -1;
-        await go([], waiting, 0.1);
+        // The row starts moving as the gripper lets go, so the card flows straight on.
+        await Promise.all([go([], waiting, 0.1), wanted >= 0 && deckReady(wanted)]);
         continue;
       }
       const i = wanted;
@@ -356,7 +374,7 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   const below = new THREE.Vector3(0, 0, -1), tool = new THREE.Vector3(), rot = new THREE.Quaternion(), spot = pose(), at = new THREE.Vector3(), look = new THREE.Vector3(), cold = new THREE.Color("#ffb26b"), ok = new THREE.Color("#7dffb0");
   let worst = 0; // worst: the solver's largest recent miss, in metres
 
-  const slide = { v: 0 }, shift = { v: 0 };
+  const slide = { v: 0 }, shift = { v: 0 }, spring = { v: 0 }, at2 = new THREE.Vector3();
   /** A critically damped spring towards `to`, taking roughly `time` seconds to get most of the way. */
   function glide(x: number, to: number, speed: { v: number }, time: number, dt: number) {
     const w = 2 / time, e = Math.exp(-w * dt), gap = x - to, push = (speed.v + w * gap) * dt;
@@ -376,7 +394,8 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     } else Object.assign(now, held >= 0 ? shown() : waiting());
 
     cards.forEach((c, i) => {
-      if (i === held) { c.group.position.copy(now.p); c.group.rotation.set(0, now.yaw, 0); c.group.visible = true; }
+      const was = at2.copy(c.group.position), wasYaw = c.group.rotation.y, swapped = c.carried !== (i === held);
+      if (i === held) { c.group.position.copy(now.p); c.group.rotation.set(0, now.yaw, 0); }
       else {
         let d = wrap(i - pos);
         if (d > n - 1) d -= n;
@@ -385,6 +404,16 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
         c.group.position.copy(spot.p).add(at.set(-edgeX * c.lift * 0.09, 0, -edgeZ * c.lift * 0.09));
         c.group.rotation.set(0, spot.yaw, 0);
       }
+      // When the arm and the row trade a card, it starts from exactly where it was and eases over to its new path.
+      if (swapped) { c.carried = i === held; c.slip.copy(was).sub(c.group.position); c.slipYaw = wasYaw - c.group.rotation.y; c.slipV.set(0, 0, 0, 0); }
+      if (opts.still) { c.slip.set(0, 0, 0); c.slipYaw = 0; }
+      else {
+        const time = c.carried ? 0.1 : 0.34;
+        for (const a of ["x", "y", "z"] as const) { spring.v = c.slipV[a]; c.slip[a] = glide(c.slip[a], 0, spring, time, dt); c.slipV[a] = spring.v; }
+        spring.v = c.slipV.w; c.slipYaw = glide(c.slipYaw, 0, spring, time, dt); c.slipV.w = spring.v;
+      }
+      c.group.position.add(c.slip);
+      c.group.rotation.y += c.slipYaw;
       c.lit += ((i === held ? 1.12 : i === hovered ? 1.05 : held >= 0 ? 0.45 : 0.9) - c.lit) * k(6);
       c.u.light.value = c.lit;
       c.u.gloss.value += ((i === held ? 0.3 : 1) - c.u.gloss.value) * k(4);
