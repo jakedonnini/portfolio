@@ -326,18 +326,18 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
     while (held !== wanted) {
       if (held >= 0) {
         asideTo = 0;
-        await go([clear()], front, 0.675);
+        await go([clear()], front, 0.45);
         held = -1;
-        await go([], waiting, 0.15);
+        await go([], waiting, 0.1);
         continue;
       }
       const i = wanted;
       await deckReady(i);
       if (i !== wanted) continue;
-      await go([], front, 0.225);
+      await go([], front, 0.15);
       held = i;
       asideTo = 1;
-      await go([clear()], shown, 0.75);
+      await go([clear()], shown, 0.5);
     }
     busy = false;
     if (last) { over = pick(last); reveal(); } // The card may have arrived under a resting pointer.
@@ -356,10 +356,10 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   const below = new THREE.Vector3(0, 0, -1), tool = new THREE.Vector3(), rot = new THREE.Quaternion(), spot = pose(), at = new THREE.Vector3(), look = new THREE.Vector3(), cold = new THREE.Color("#ffb26b"), ok = new THREE.Color("#7dffb0");
   let worst = 0; // worst: the solver's largest recent miss, in metres
 
-  function place(dt: number, steps = 6) {
+  function place(dt: number, steps = 10) {
     const k = (r: number) => (opts.still ? 1 : 1 - Math.exp(-r * dt));
-    pos += (s.deck - pos) * k(14);
-    aside += (asideTo - aside) * k(8);
+    pos += (s.deck - pos) * k(21);
+    aside += (asideTo - aside) * k(12);
     if (move) {
       move.t = Math.min(1, move.t + dt / move.time);
       const e = move.t * move.t * move.t * (move.t * (move.t * 6 - 15) + 10);

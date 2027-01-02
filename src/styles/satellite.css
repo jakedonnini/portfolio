@@ -49,7 +49,7 @@ h1 { position: relative; font-size: clamp(50px, min(5.9vw, 13vh), 108px); line-h
 .deck .back { padding: 0 18px; }
 .deck button[hidden] { display: none; }
 .picked { left: 60%; right: var(--gutter); top: 72.5%; text-shadow: 0 0 14px #000, 0 0 4px #000; }
-.picked article { display: grid; gap: 4px 20px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; animation: in .35s .45s both cubic-bezier(.2, .8, .2, 1); }
+.picked article { display: grid; gap: 4px 20px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; animation: in .3s .3s both cubic-bezier(.2, .8, .2, 1); }
 .picked article[hidden] { display: none; }
 @keyframes in { from { opacity: 0; transform: translateY(12px); } }
 .picked h2 { font-size: clamp(21px, 1.8vw, 32px); line-height: 1.05; font-weight: 740; }
