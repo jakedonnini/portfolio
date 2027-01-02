@@ -356,10 +356,18 @@ export async function createScene(canvas: HTMLCanvasElement, opts: Options) {
   const below = new THREE.Vector3(0, 0, -1), tool = new THREE.Vector3(), rot = new THREE.Quaternion(), spot = pose(), at = new THREE.Vector3(), look = new THREE.Vector3(), cold = new THREE.Color("#ffb26b"), ok = new THREE.Color("#7dffb0");
   let worst = 0; // worst: the solver's largest recent miss, in metres
 
+  const slide = { v: 0 }, shift = { v: 0 };
+  /** A critically damped spring towards `to`, taking roughly `time` seconds to get most of the way. */
+  function glide(x: number, to: number, speed: { v: number }, time: number, dt: number) {
+    const w = 2 / time, e = Math.exp(-w * dt), gap = x - to, push = (speed.v + w * gap) * dt;
+    speed.v = (speed.v - w * push) * e;
+    return to + (gap + push) * e;
+  }
   function place(dt: number, steps = 10) {
     const k = (r: number) => (opts.still ? 1 : 1 - Math.exp(-r * dt));
-    pos += (s.deck - pos) * k(21);
-    aside += (asideTo - aside) * k(12);
+    // The cards glide: they gather speed and settle gently, slower than the arm. A drag is followed closely.
+    pos = opts.still ? s.deck : glide(pos, s.deck, slide, drag ? 0.05 : 0.24, dt);
+    aside = opts.still ? asideTo : glide(aside, asideTo, shift, 0.26, dt);
     if (move) {
       move.t = Math.min(1, move.t + dt / move.time);
       const e = move.t * move.t * move.t * (move.t * (move.t * 6 - 15) + 10);
